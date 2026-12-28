@@ -81,6 +81,18 @@ class TaskController extends Controller
             $query->whereHas('watchers', fn ($q) => $q->where('users.id', $request->watcher_id));
         }
 
+        // Open tasks whose due date moved away from the originally planned date.
+        if ($request->boolean('is_rescheduled')) {
+            $query->where('status', '!=', 'done')
+                ->whereNotNull('original_due_date')
+                ->whereColumn('due_date', '!=', 'original_due_date');
+        }
+
+        if ($request->filled('search')) {
+            $term = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_substr((string) $request->search, 0, 100)).'%';
+            $query->where(fn ($q) => $q->where('title', 'ilike', $term)->orWhere('description', 'ilike', $term));
+        }
+
         // ── Sorting ──────────────────────────────────────────────────────────
         $allowedSorts = ['due_date', 'created_at', 'title', 'estimate'];
         $sortBy = in_array($request->sort_by, $allowedSorts, true) ? $request->sort_by : null;
@@ -118,7 +130,7 @@ class TaskController extends Controller
             'estimate' => 'nullable|integer|min:0|max:9999',
             'planned_minutes' => 'nullable|integer|min:0|max:1440',
             'assignee_ids' => 'nullable|array',
-            'assignee_ids.*' => 'string|exists:users,id',
+            'assignee_ids.*' => ['string', Rule::exists('workspace_members', 'user_id')->where('workspace_id', $workspace->id)],
             'label_ids' => 'nullable|array',
             'label_ids.*' => ['string', Rule::exists('labels', 'id')->where('workspace_id', $workspace->id)],
             'template_id' => ['nullable', 'string', Rule::exists('task_templates', 'id')->where('project_id', $project->id)],
@@ -250,7 +262,7 @@ class TaskController extends Controller
 
         $request->validate([
             'assignee_ids' => 'sometimes|nullable|array',
-            'assignee_ids.*' => 'string|exists:users,id',
+            'assignee_ids.*' => ['string', Rule::exists('workspace_members', 'user_id')->where('workspace_id', $workspace->id)],
             'label_ids' => 'sometimes|nullable|array',
             'label_ids.*' => ['string', Rule::exists('labels', 'id')->where('workspace_id', $workspace->id)],
             'sprint_id' => ['sometimes', 'nullable', 'string', Rule::exists('sprints', 'id')->where('project_id', $project->id)],
@@ -466,7 +478,7 @@ class TaskController extends Controller
             'priority' => 'in:low,medium,high',
             'due_date' => 'nullable|date',
             'assignee_ids' => 'nullable|array',
-            'assignee_ids.*' => 'string|exists:users,id',
+            'assignee_ids.*' => ['string', Rule::exists('workspace_members', 'user_id')->where('workspace_id', $workspace->id)],
         ]);
 
         $position = $parent->children()->max('position') + 1;

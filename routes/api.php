@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\BurndownController;
 use App\Http\Controllers\Api\CalendarController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\CustomFieldController;
+use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\ExportController;
 use App\Http\Controllers\Api\GitHubController;
 use App\Http\Controllers\Api\ImportController;
@@ -98,6 +99,7 @@ Route::middleware(['auth:sanctum', 'throttle:api', 'project.role'])->group(funct
     // Analytics / Stats
     Route::get('workspaces/{workspace}/projects/{project}/stats', [StatsController::class, 'projectStats']);
     Route::get('workspaces/{workspace}/stats', [StatsController::class, 'workspaceStats']);
+    Route::get('workspaces/{workspace}/dashboard', [DashboardController::class, 'show']);
     Route::get('workspaces/{workspace}/projects/{project}/velocity', [StatsController::class, 'velocity']);
 
     // Milestones

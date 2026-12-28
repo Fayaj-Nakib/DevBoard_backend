@@ -67,10 +67,46 @@ class StatsController extends Controller
 
         $since = Carbon::now()->subDays($days);
         $createdLast30 = (int) $base->clone()->where('created_at', '>=', $since)->count();
+        // completed_at is the real completion time (updated_at changes on any edit).
         $completedLast30 = (int) $base->clone()
             ->where('status', 'done')
-            ->where('updated_at', '>=', $since)
+            ->where('completed_at', '>=', $since)
             ->count();
+
+        // Rescheduled = open tasks whose due date moved from the originally planned one.
+        $rescheduled = (int) $base->clone()
+            ->where('status', '!=', 'done')
+            ->whereNotNull('original_due_date')
+            ->whereColumn('due_date', '!=', 'original_due_date')
+            ->count();
+
+        $plannedMinutes = (int) $base->clone()->sum('planned_minutes');
+        $plannedDoneMinutes = (int) $base->clone()->where('status', 'done')->sum('planned_minutes');
+        $loggedMinutes = (int) DB::table('task_time_logs')
+            ->join('tasks', 'task_time_logs.task_id', '=', 'tasks.id')
+            ->where('tasks.project_id', $project->id)
+            ->sum('task_time_logs.duration_minutes');
+
+        // Progress per label (e.g. career category). A task with several labels counts in each.
+        $progressByLabel = DB::table('label_task')
+            ->join('tasks', 'label_task.task_id', '=', 'tasks.id')
+            ->join('labels', 'label_task.label_id', '=', 'labels.id')
+            ->where('tasks.project_id', $project->id)
+            ->whereNull('tasks.parent_id')
+            ->groupBy('labels.id', 'labels.name', 'labels.color')
+            ->orderBy('labels.name')
+            ->select(
+                'labels.id', 'labels.name', 'labels.color',
+                DB::raw('count(*) as total'),
+                DB::raw("sum(case when tasks.status = 'done' then 1 else 0 end) as done"),
+                DB::raw('coalesce(sum(tasks.planned_minutes), 0) as planned_minutes'),
+            )
+            ->get()
+            ->map(fn ($r) => [
+                'id' => $r->id, 'name' => $r->name, 'color' => $r->color,
+                'total' => (int) $r->total, 'done' => (int) $r->done,
+                'planned_minutes' => (int) $r->planned_minutes,
+            ]);
 
         return response()->json([
             'open_tasks' => $open,
@@ -82,6 +118,11 @@ class StatsController extends Controller
             'tasks_by_assignee' => $tasksByAssignee,
             'tasks_created_last_30_days' => $createdLast30,
             'tasks_completed_last_30_days' => $completedLast30,
+            'rescheduled_tasks' => $rescheduled,
+            'planned_minutes' => $plannedMinutes,
+            'planned_minutes_done' => $plannedDoneMinutes,
+            'logged_minutes' => $loggedMinutes,
+            'progress_by_label' => $progressByLabel,
             'days' => $days,
         ]);
     }
@@ -138,7 +179,7 @@ class StatsController extends Controller
         $createdLast30 = (int) $base->clone()->where('created_at', '>=', $since)->count();
         $completedLast30 = (int) $base->clone()
             ->where('status', 'done')
-            ->where('updated_at', '>=', $since)
+            ->where('completed_at', '>=', $since)
             ->count();
 
         return response()->json([

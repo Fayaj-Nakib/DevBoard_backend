@@ -120,6 +120,8 @@ class TaskTest extends TestCase
     public function test_task_dispatches_notification_when_assigned(): void
     {
         $assignee = User::factory()->create();
+        // Assignees must be workspace members.
+        WorkspaceMember::create(['workspace_id' => $this->workspace->id, 'user_id' => $assignee->id, 'role' => 'member']);
 
         // Queue is set to 'sync' in phpunit.xml so the job runs inline.
         $this->actingAs($this->user)
@@ -184,6 +186,8 @@ class TaskTest extends TestCase
             'created_by' => $this->user->id,
         ]);
         $assignee = User::factory()->create();
+        // Assignees must be workspace members.
+        WorkspaceMember::create(['workspace_id' => $this->workspace->id, 'user_id' => $assignee->id, 'role' => 'member']);
 
         $this->actingAs($this->user)
             ->patchJson("{$this->base}/{$task->id}", ['assignee_ids' => [$assignee->id]])
