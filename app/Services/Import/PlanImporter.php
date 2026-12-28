@@ -175,6 +175,7 @@ class PlanImporter
                 'due_date' => $this->date($t, 'due_date', $p),
                 'started_at' => $this->date($t, 'started_at', $p),
                 'estimate' => $this->int($t, 'estimate', $p, 0, 32767),
+                'planned_minutes' => $this->plannedMinutes($t, $p),
                 'status_ref' => $this->reference($t, 'project_status_id', $p, $refs['status']),
                 'milestone_ref' => $this->reference($t, 'milestone_id', $p, $refs['milestone']),
                 'sprint_ref' => $this->reference($t, 'sprint_id', $p, $refs['sprint']),
@@ -414,6 +415,9 @@ class PlanImporter
                 'due_date' => $t['due_date'],
                 'started_at' => $t['started_at'],
                 'estimate' => $t['estimate'],
+                'planned_minutes' => $t['planned_minutes'],
+                'original_due_date' => $t['due_date'],
+                'completed_at' => $legacyStatus === 'done' ? $now : null,
                 'project_status_id' => $statusId,
                 'milestone_id' => $milestoneId,
                 'sprint_id' => $sprintId,
@@ -635,6 +639,23 @@ class PlanImporter
     }
 
     /** Accepts YYYY-MM-DD, or an ISO-8601 timestamp (as produced by export) whose date part is used. */
+    /**
+     * planned_minutes field, else a "Planned minutes: N" line in the description
+     * (the format the Career Recovery plan uses). Null when neither is present.
+     */
+    private function plannedMinutes(array $o, string $path): ?int
+    {
+        if (array_key_exists('planned_minutes', $o) && $o['planned_minutes'] !== null) {
+            return $this->int($o, 'planned_minutes', $path, 0, 1440);
+        }
+        $desc = $o['description'] ?? null;
+        if (is_string($desc) && preg_match('/Planned minutes:\s*(\d{1,4})\b/i', $desc, $m)) {
+            return min((int) $m[1], 1440);
+        }
+
+        return null;
+    }
+
     private function date(array $o, string $field, string $path): ?string
     {
         $v = $o[$field] ?? null;

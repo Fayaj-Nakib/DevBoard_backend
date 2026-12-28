@@ -436,4 +436,33 @@ class PlanImportTest extends TestCase
         $titles = collect($grouped)->flatten(1)->pluck('title')->sort()->values()->all();
         $this->assertSame(['Jan 08 | Study | Dicts', 'Jan 09 | Study | Review'], $titles);
     }
+
+    public function test_import_sets_planned_minutes_original_due_date_and_completed_at(): void
+    {
+        $plan = $this->plan();
+        $plan['tasks'][1]['planned_minutes'] = 25;               // explicit field wins over description
+        $plan['tasks'][2]['project_status_id'] = 'st-done';      // already done in the source
+
+        $this->upload($plan)->assertStatus(202);
+
+        $lists = Task::where('project_id', $this->project->id)->where('title', 'Jan 01 | Study | Lists')->firstOrFail();
+        $this->assertSame(60, $lists->planned_minutes);           // parsed from "Planned minutes: 60"
+        $this->assertSame('2030-01-01', $lists->original_due_date->toDateString());
+        $this->assertNull($lists->completed_at);
+
+        $sets = Task::where('project_id', $this->project->id)->where('title', 'Jan 02 | Study | Sets')->firstOrFail();
+        $this->assertSame(25, $sets->planned_minutes);
+
+        $paper = Task::where('project_id', $this->project->id)->where('title', 'Jan 03 | Errands | Paperwork')->firstOrFail();
+        $this->assertSame('done', $paper->status);
+        $this->assertNotNull($paper->completed_at);
+    }
+
+    public function test_invalid_planned_minutes_is_rejected(): void
+    {
+        $plan = $this->plan();
+        $plan['tasks'][0]['planned_minutes'] = 5000;
+
+        $this->upload($plan, dryRun: true)->assertStatus(422);
+    }
 }
