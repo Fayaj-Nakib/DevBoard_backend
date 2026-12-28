@@ -45,7 +45,7 @@ Route::prefix('auth')->middleware('throttle:auth')->group(function () {
 });
 
 // Protected
-Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
+Route::middleware(['auth:sanctum', 'throttle:api', 'project.role'])->group(function () {
 
     // Auth
     Route::post('/auth/logout', [AuthController::class, 'logout']);

@@ -18,14 +18,28 @@ class ProjectController extends Controller
     {
         $this->gate($workspace);
         $user = Auth::user();
-        $query = $workspace->projects()->withCount('tasks');
+        $wsRole = $workspace->userRole($user);
+        // Counts are of top-level tasks (subtasks are checklist items, not plan items).
+        $query = $workspace->projects()->withCount([
+            'tasks' => fn ($q) => $q->whereNull('parent_id'),
+            'tasks as done_tasks_count' => fn ($q) => $q->whereNull('parent_id')->where('status', 'done'),
+            'tasks as overdue_tasks_count' => fn ($q) => $q->whereNull('parent_id')->where('status', '!=', 'done')
+                ->whereDate('due_date', '<', now()->toDateString()),
+        ]);
 
-        if ($workspace->userRole($user) === 'guest') {
+        if ($wsRole === 'guest') {
             $memberProjectIds = ProjectMember::where('user_id', $user->id)->pluck('project_id');
             $query->whereIn('id', $memberProjectIds);
         }
 
-        return response()->json($query->get());
+        $roles = ProjectMember::where('user_id', $user->id)->pluck('role', 'project_id');
+        $projects = $query->get()->each(function (Project $p) use ($wsRole, $roles) {
+            $p->setAttribute('my_role', in_array($wsRole, ['owner', 'admin'], true)
+                ? 'manager'
+                : ($roles[$p->id] ?? ($wsRole === 'member' ? 'editor' : null)));
+        });
+
+        return response()->json($projects);
     }
 
     public function store(Request $request, Workspace $workspace): JsonResponse
@@ -62,9 +76,10 @@ class ProjectController extends Controller
     {
         $this->projectGate($workspace, $project);
 
-        return response()->json(
-            $project->load(['tasks' => fn ($q) => $q->orderBy('position')])
-        );
+        $project->load(['tasks' => fn ($q) => $q->orderBy('position')]);
+        $project->setAttribute('my_role', $project->effectiveRole(Auth::user()));
+
+        return response()->json($project);
     }
 
     public function update(Request $request, Workspace $workspace, Project $project): JsonResponse

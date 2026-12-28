@@ -21,6 +21,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class TaskController extends Controller
 {
@@ -111,16 +112,16 @@ class TaskController extends Controller
             'priority' => 'in:low,medium,high',
             'due_date' => 'nullable|date',
             'started_at' => 'nullable|date',
-            'milestone_id' => 'nullable|string|exists:milestones,id',
-            'sprint_id' => 'nullable|string|exists:sprints,id',
-            'project_status_id' => 'nullable|string|exists:project_statuses,id',
+            'milestone_id' => ['nullable', 'string', Rule::exists('milestones', 'id')->where('project_id', $project->id)],
+            'sprint_id' => ['nullable', 'string', Rule::exists('sprints', 'id')->where('project_id', $project->id)],
+            'project_status_id' => ['nullable', 'string', Rule::exists('project_statuses', 'id')->where('project_id', $project->id)],
             'estimate' => 'nullable|integer|min:0|max:9999',
             'planned_minutes' => 'nullable|integer|min:0|max:1440',
             'assignee_ids' => 'nullable|array',
             'assignee_ids.*' => 'string|exists:users,id',
             'label_ids' => 'nullable|array',
-            'label_ids.*' => 'string|exists:labels,id',
-            'template_id' => 'nullable|string|exists:task_templates,id',
+            'label_ids.*' => ['string', Rule::exists('labels', 'id')->where('workspace_id', $workspace->id)],
+            'template_id' => ['nullable', 'string', Rule::exists('task_templates', 'id')->where('project_id', $project->id)],
         ]);
 
         // Merge template defaults (request values override template)
@@ -251,9 +252,9 @@ class TaskController extends Controller
             'assignee_ids' => 'sometimes|nullable|array',
             'assignee_ids.*' => 'string|exists:users,id',
             'label_ids' => 'sometimes|nullable|array',
-            'label_ids.*' => 'string|exists:labels,id',
-            'sprint_id' => 'sometimes|nullable|string|exists:sprints,id',
-            'project_status_id' => 'sometimes|nullable|string|exists:project_statuses,id',
+            'label_ids.*' => ['string', Rule::exists('labels', 'id')->where('workspace_id', $workspace->id)],
+            'sprint_id' => ['sometimes', 'nullable', 'string', Rule::exists('sprints', 'id')->where('project_id', $project->id)],
+            'project_status_id' => ['sometimes', 'nullable', 'string', Rule::exists('project_statuses', 'id')->where('project_id', $project->id)],
             'estimate' => 'sometimes|nullable|integer|min:0|max:9999',
             'planned_minutes' => 'sometimes|nullable|integer|min:0|max:1440',
             'is_backlog' => 'sometimes|boolean',
@@ -263,7 +264,7 @@ class TaskController extends Controller
             'priority' => 'sometimes|in:low,medium,high',
             'due_date' => 'sometimes|nullable|date',
             'started_at' => 'sometimes|nullable|date',
-            'milestone_id' => 'sometimes|nullable|string|exists:milestones,id',
+            'milestone_id' => ['sometimes', 'nullable', 'string', Rule::exists('milestones', 'id')->where('project_id', $project->id)],
             'position' => 'sometimes|integer',
             'backlog_position' => 'sometimes|nullable|integer',
         ]);
@@ -451,8 +452,11 @@ class TaskController extends Controller
         );
     }
 
-    public function storeSubtask(Request $request, Workspace $workspace, Project $project, Task $parent): JsonResponse
+    public function storeSubtask(Request $request, Workspace $workspace, Project $project, Task $task): JsonResponse
     {
+        // The route parameter is {task}; it was bound as $parent, which Laravel resolved to an
+        // empty model, so every subtask creation returned 404.
+        $parent = $task;
         $this->projectRoleGate($workspace, $project, ['owner', 'admin', 'member']);
         abort_if($parent->project_id !== $project->id, 404);
 

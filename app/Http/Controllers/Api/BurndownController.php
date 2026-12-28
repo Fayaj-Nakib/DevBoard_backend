@@ -6,10 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Project;
 use App\Models\Sprint;
 use App\Models\Workspace;
-use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
 
 class BurndownController extends Controller
 {
@@ -18,95 +16,57 @@ class BurndownController extends Controller
         $this->projectGate($workspace, $project);
         abort_if($sprint->project_id !== $project->id, 404);
 
-        // All tasks in this sprint with estimates
+        // Top-level sprint tasks. Burn story points when the sprint has any; otherwise burn
+        // task counts, so plans without estimates still get a meaningful chart.
         $tasks = $sprint->tasks()
-            ->whereNotNull('estimate')
-            ->with('projectStatus:id,is_done')
-            ->get(['id', 'estimate', 'project_status_id']);
+            ->whereNull('parent_id')
+            ->get(['id', 'estimate', 'status', 'completed_at']);
 
-        $totalPoints = (int) $tasks->sum('estimate');
+        $unit = $tasks->sum(fn ($t) => (int) $t->estimate) > 0 ? 'points' : 'tasks';
+        $weight = fn ($t) => $unit === 'points' ? (int) $t->estimate : 1;
+        $total = (int) $tasks->sum($weight);
+
+        $sprintInfo = [
+            'id' => $sprint->id,
+            'name' => $sprint->name,
+            'start_date' => $sprint->start_date?->toDateString(),
+            'end_date' => $sprint->end_date?->toDateString(),
+            'total_points' => $total,
+            'unit' => $unit,
+            'total_tasks' => $tasks->count(),
+            'done_tasks' => $tasks->where('status', 'done')->count(),
+        ];
 
         if (! $sprint->start_date || ! $sprint->end_date) {
-            return response()->json([
-                'sprint' => [
-                    'id' => $sprint->id,
-                    'name' => $sprint->name,
-                    'start_date' => null,
-                    'end_date' => null,
-                    'total_points' => $totalPoints,
-                ],
-                'daily' => [],
-            ]);
+            return response()->json(['sprint' => $sprintInfo, 'daily' => []]);
         }
 
         $start = $sprint->start_date->copy()->startOfDay();
-        $end = $sprint->end_date->copy()->endOfDay();
+        $end = $sprint->end_date->copy()->startOfDay();
         $today = now()->startOfDay();
         // Plot up to the sprint end, or up to today for a sprint still in progress.
-        // (Carbon::min() is an instance method; calling it statically threw for every current/future sprint.)
         $plotEnd = $end->lt($today) ? $end : $today;
 
-        // Get done dates per task from status history
-        // Find the earliest date each task moved to a done status within the sprint range
-        $taskIds = $tasks->pluck('id')->all();
-        $doneDates = collect();
+        // A task counts as burned from the day it was completed (completed_at is cleared when a
+        // task is reopened, so reopened work goes back into "remaining").
+        $done = $tasks->filter(fn ($t) => $t->status === 'done')
+            ->map(fn ($t) => ['day' => ($t->completed_at ?? $start)->copy()->startOfDay(), 'w' => $weight($t)]);
 
-        if (! empty($taskIds)) {
-            // Get done project_status ids for this project
-            $doneStatusIds = DB::table('project_statuses')
-                ->where('project_id', $project->id)
-                ->where('is_done', true)
-                ->pluck('id')
-                ->all();
-
-            if (! empty($doneStatusIds)) {
-                $doneDates = DB::table('task_status_history')
-                    ->whereIn('task_id', $taskIds)
-                    ->whereIn('to_status_id', $doneStatusIds)
-                    ->where('changed_at', '>=', $start)
-                    ->orderBy('changed_at')
-                    ->get(['task_id', 'changed_at'])
-                    ->unique('task_id')
-                    ->keyBy('task_id');
-            }
-        }
-
-        // Build task estimate map
-        $estimateMap = $tasks->keyBy('id')->map(fn ($t) => (int) $t->estimate);
-
-        // Generate daily data
-        $period = CarbonPeriod::create($start, $plotEnd);
         $totalDays = max(1, $start->diffInDays($end));
         $daily = [];
 
-        foreach ($period as $date) {
-            $completedPoints = 0;
-            foreach ($estimateMap as $taskId => $estimate) {
-                $doneEntry = $doneDates->get($taskId);
-                if ($doneEntry && Carbon::parse($doneEntry->changed_at)->lte($date->copy()->endOfDay())) {
-                    $completedPoints += $estimate;
-                }
+        if ($start->lte($plotEnd)) {
+            foreach (CarbonPeriod::create($start, $plotEnd) as $date) {
+                $burned = $done->filter(fn ($d) => $d['day']->lte($date))->sum('w');
+                $ideal = max(0, (int) round($total * (1 - $start->diffInDays($date) / $totalDays)));
+                $daily[] = [
+                    'date' => $date->toDateString(),
+                    'remaining_points' => max(0, $total - $burned),
+                    'ideal_points' => $ideal,
+                ];
             }
-
-            $dayIndex = $start->diffInDays($date);
-            $idealPoints = round($totalPoints * (1 - $dayIndex / $totalDays));
-
-            $daily[] = [
-                'date' => $date->toDateString(),
-                'remaining_points' => max(0, $totalPoints - $completedPoints),
-                'ideal_points' => max(0, (int) $idealPoints),
-            ];
         }
 
-        return response()->json([
-            'sprint' => [
-                'id' => $sprint->id,
-                'name' => $sprint->name,
-                'start_date' => $sprint->start_date->toDateString(),
-                'end_date' => $sprint->end_date->toDateString(),
-                'total_points' => $totalPoints,
-            ],
-            'daily' => $daily,
-        ]);
+        return response()->json(['sprint' => $sprintInfo, 'daily' => $daily]);
     }
 }

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Label;
 use App\Models\Project;
 use App\Models\ProjectStatus;
+use App\Models\Sprint;
 use App\Models\Task;
 use App\Models\User;
 use App\Models\Workspace;
@@ -175,5 +176,46 @@ class TaskLifecycleTest extends TestCase
             ->assertStatus(422);
         $this->assertSame(0, $task->labels()->count());
         $this->assertFalse($task->assignees()->where('users.id', $stranger->id)->exists());
+    }
+
+    public function test_burndown_counts_tasks_when_no_story_points(): void
+    {
+        $sprint = Sprint::create([
+            'project_id' => $this->project->id, 'created_by' => $this->owner->id, 'name' => 'Now',
+            'start_date' => now()->subDays(2)->toDateString(), 'end_date' => now()->addDays(4)->toDateString(), 'status' => 'active',
+        ]);
+        $a = $this->newTask(['sprint_id' => $sprint->id]);
+        $this->newTask(['title' => 'b', 'sprint_id' => $sprint->id]);
+        $this->newTask(['title' => 'c', 'sprint_id' => $sprint->id]);
+        $this->patchJson($this->url("/{$a->id}"), ['status' => 'done'])->assertOk();
+
+        $r = $this->getJson("/api/workspaces/{$this->workspace->id}/projects/{$this->project->id}/sprints/{$sprint->id}/burndown")
+            ->assertOk()
+            ->assertJsonPath('sprint.unit', 'tasks')
+            ->assertJsonPath('sprint.total_points', 3)
+            ->assertJsonPath('sprint.done_tasks', 1);
+
+        $daily = $r->json('daily');
+        $this->assertCount(3, $daily);
+        $this->assertSame(3, $daily[0]['remaining_points']);   // two days ago
+        $this->assertSame(2, $daily[2]['remaining_points']);   // today, after completing one
+
+        // Reopening puts the work back.
+        $this->patchJson($this->url("/{$a->id}"), ['status' => 'todo'])->assertOk();
+        $this->getJson("/api/workspaces/{$this->workspace->id}/projects/{$this->project->id}/sprints/{$sprint->id}/burndown")
+            ->assertJsonPath('daily.2.remaining_points', 3);
+    }
+
+    public function test_burndown_uses_points_when_estimated(): void
+    {
+        $sprint = Sprint::create([
+            'project_id' => $this->project->id, 'created_by' => $this->owner->id, 'name' => 'Pts',
+            'start_date' => now()->toDateString(), 'end_date' => now()->addDays(4)->toDateString(), 'status' => 'active',
+        ]);
+        $this->newTask(['sprint_id' => $sprint->id, 'estimate' => 5]);
+        $this->newTask(['title' => 'b', 'sprint_id' => $sprint->id, 'estimate' => 3]);
+
+        $this->getJson("/api/workspaces/{$this->workspace->id}/projects/{$this->project->id}/sprints/{$sprint->id}/burndown")
+            ->assertOk()->assertJsonPath('sprint.unit', 'points')->assertJsonPath('sprint.total_points', 8);
     }
 }
