@@ -64,4 +64,4 @@ services:
 
       # ── CORS ───────────────────────────────────────────────────
       - key: FRONTEND_URL
-        sync: false                  # Your Vercel URL, e.g. https://devboard.vercel.app
+        sync: false                  # Frontend origin(s), comma-separated, e.g. https://devboard.fayajnakib.com,https://dev-board-frontend.vercel.app

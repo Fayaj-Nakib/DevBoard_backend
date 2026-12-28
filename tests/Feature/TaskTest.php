@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Notification;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
@@ -120,6 +121,8 @@ class TaskTest extends TestCase
     public function test_task_dispatches_notification_when_assigned(): void
     {
         $assignee = User::factory()->create();
+        // Assignees must be workspace members.
+        WorkspaceMember::create(['workspace_id' => $this->workspace->id, 'user_id' => $assignee->id, 'role' => 'member']);
 
         // Queue is set to 'sync' in phpunit.xml so the job runs inline.
         $this->actingAs($this->user)
@@ -133,6 +136,12 @@ class TaskTest extends TestCase
         $this->assertDatabaseHas('notifications', [
             'user_id' => $assignee->id,
         ]);
+
+        // It carries what the client needs to link to the task.
+        $data = Notification::where('user_id', $assignee->id)->firstOrFail()->data;
+        $this->assertSame($this->workspace->id, $data['workspace_id']);
+        $this->assertSame($this->project->id, $data['project_id']);
+        $this->assertNotEmpty($data['task_id']);
     }
 
     // ------------------------------------------------------------------ show
@@ -184,6 +193,8 @@ class TaskTest extends TestCase
             'created_by' => $this->user->id,
         ]);
         $assignee = User::factory()->create();
+        // Assignees must be workspace members.
+        WorkspaceMember::create(['workspace_id' => $this->workspace->id, 'user_id' => $assignee->id, 'role' => 'member']);
 
         $this->actingAs($this->user)
             ->patchJson("{$this->base}/{$task->id}", ['assignee_ids' => [$assignee->id]])

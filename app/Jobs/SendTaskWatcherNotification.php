@@ -33,9 +33,7 @@ class SendTaskWatcherNotification implements ShouldQueue
             'user_id' => $this->watcher->id,
             'type' => 'TaskUpdated',
             'data' => array_merge([
-                'task_id' => $this->task->id,
-                'task_title' => $this->task->title,
-                'project' => $this->task->project->name,
+                ...$this->task->notificationContext(),
                 'action' => $this->action,
             ], $this->meta),
             'created_at' => now(),

@@ -73,7 +73,7 @@ class ExportController extends Controller
             $out = fopen('php://output', 'w');
 
             // Build CSV headers
-            $stdHeaders = ['id', 'title', 'description', 'status', 'priority', 'due_date', 'started_at', 'estimate', 'assignees', 'labels', 'milestone', 'sprint', 'total_logged_minutes'];
+            $stdHeaders = ['id', 'title', 'description', 'status', 'priority', 'due_date', 'started_at', 'estimate', 'planned_minutes', 'completed_at', 'assignees', 'labels', 'milestone', 'sprint', 'total_logged_minutes'];
             $customHeaders = $fieldDefs->pluck('name')->toArray();
             fputcsv($out, array_merge($stdHeaders, $customHeaders));
 
@@ -91,6 +91,8 @@ class ExportController extends Controller
                         $task->due_date,
                         $task->started_at,
                         $task->estimate ?? '',
+                        $task->planned_minutes ?? '',
+                        $task->completed_at?->toIso8601String() ?? '',
                         $task->assignees->pluck('name')->implode(', '),
                         $task->labels->pluck('name')->implode(', '),
                         $task->milestone?->name ?? '',

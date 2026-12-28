@@ -10,6 +10,8 @@ use App\Models\Task;
 use App\Models\Workspace;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class SprintController extends Controller
 {
@@ -58,6 +60,14 @@ class SprintController extends Controller
         $sprint->load(['tasks.assignees', 'tasks.labels']);
         $sprint->append(['progress', 'velocity']);
 
+        // Summary the sprint page shows (top-level tasks; subtasks are checklist items).
+        $top = $sprint->tasks->whereNull('parent_id');
+        $sprint->setAttribute('tasks_count', $top->count());
+        $sprint->setAttribute('open_tasks_count', $top->where('status', '!=', 'done')->count());
+        $sprint->setAttribute('total_points', (int) $top->sum('estimate'));
+        $sprint->setAttribute('completed_points', (int) $top->where('status', 'done')->sum('estimate'));
+        $sprint->setAttribute('planned_minutes', (int) $top->sum('planned_minutes'));
+
         return response()->json($sprint);
     }
 
@@ -73,6 +83,8 @@ class SprintController extends Controller
             'start_date' => 'nullable|date',
             'end_date' => 'nullable|date|after_or_equal:start_date',
             'status' => 'sometimes|in:planning,active,completed',
+            // Weekly review: what went well, what slipped, what changes next week.
+            'retrospective' => 'nullable|string|max:20000',
         ]);
 
         // Only one active sprint per project
@@ -101,6 +113,40 @@ class SprintController extends Controller
         $sprint->delete();
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * Complete a sprint: move its unfinished tasks to another sprint of this project (or the
+     * backlog when move_to is null) and mark it completed, in one transaction.
+     */
+    public function complete(Request $request, Workspace $workspace, Project $project, Sprint $sprint): JsonResponse
+    {
+        $this->projectRoleGate($workspace, $project, ['owner', 'admin', 'member']);
+        abort_if($sprint->project_id !== $project->id, 404);
+
+        $data = $request->validate([
+            'move_to' => ['nullable', 'string', Rule::notIn([$sprint->id]),
+                Rule::exists('sprints', 'id')->where('project_id', $project->id)],
+            'retrospective' => 'nullable|string|max:20000',
+        ]);
+
+        $moved = DB::transaction(function () use ($sprint, $data) {
+            $moved = Task::where('sprint_id', $sprint->id)
+                ->where('status', '!=', 'done')
+                ->update(['sprint_id' => $data['move_to'] ?? null, 'updated_at' => now()]);
+
+            $sprint->update(array_filter([
+                'status' => 'completed',
+                'retrospective' => $data['retrospective'] ?? null,
+            ], fn ($v) => $v !== null));
+
+            return $moved;
+        });
+
+        $sprint->refresh()->append(['progress', 'velocity']);
+        broadcast(new SprintUpdatedEvent($sprint))->toOthers();
+
+        return response()->json(['sprint' => $sprint, 'moved_tasks' => $moved]);
     }
 
     public function addTask(Request $request, Workspace $workspace, Project $project, Sprint $sprint): JsonResponse

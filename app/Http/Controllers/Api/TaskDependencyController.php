@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Project;
 use App\Models\Task;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class TaskDependencyController extends Controller
 {
@@ -35,7 +37,9 @@ class TaskDependencyController extends Controller
     public function store(Request $request, Task $task): JsonResponse
     {
         $data = $request->validate([
-            'depends_on_id' => 'required|string|exists:tasks,id|different:'.$task->id,
+            // Only tasks of projects in the same workspace (no cross-tenant links).
+            'depends_on_id' => ['required', 'string', Rule::notIn([$task->id]),
+                Rule::exists('tasks', 'id')->whereIn('project_id', Project::where('workspace_id', $task->project->workspace_id)->select('id'))],
             'type' => 'required|in:blocks,is_blocked_by,relates_to,duplicates',
         ]);
 

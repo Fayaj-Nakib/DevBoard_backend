@@ -101,6 +101,12 @@ class ActivityController extends Controller
             ->where('activity_logs.workspace_id', $workspace->id)
             ->orderByDesc('activity_logs.created_at');
 
+        // Guests only see activity on tasks in projects they belong to.
+        if ($workspace->userRole($request->user()) === 'guest') {
+            $query->where('activity_logs.subject_type', 'task')
+                ->whereIn('activity_logs.subject_id', Task::whereIn('project_id', $this->accessibleProjectIds($workspace, $request->user()))->select('id'));
+        }
+
         if ($request->filled('actor_id')) {
             $query->where('activity_logs.user_id', $request->actor_id);
         }

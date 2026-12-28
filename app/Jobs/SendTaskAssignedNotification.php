@@ -33,9 +33,7 @@ class SendTaskAssignedNotification implements ShouldQueue
             'user_id' => $this->assignee->id,
             'type' => 'TaskAssigned',
             'data' => [
-                'task_id' => $this->task->id,
-                'task_title' => $this->task->title,
-                'project' => $this->task->project->name,
+                ...$this->task->notificationContext(),
                 'assigned_by' => $this->task->creator->name,
             ],
             'created_at' => now(),

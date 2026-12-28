@@ -13,7 +13,6 @@ use App\Jobs\WebhookDispatchJob;
 use App\Models\Project;
 use App\Models\ProjectStatus;
 use App\Models\Task;
-use App\Models\TaskStatusHistory;
 use App\Models\TaskTemplate;
 use App\Models\User;
 use App\Models\Workspace;
@@ -22,6 +21,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class TaskController extends Controller
 {
@@ -52,6 +52,10 @@ class TaskController extends Controller
             $query->where('milestone_id', $request->milestone_id);
         }
 
+        if ($request->filled('sprint_id')) {
+            $query->where('sprint_id', $request->sprint_id);
+        }
+
         if ($request->filled('due_date_from')) {
             $query->whereDate('due_date', '>=', $request->due_date_from);
         }
@@ -75,6 +79,18 @@ class TaskController extends Controller
 
         if ($request->filled('watcher_id')) {
             $query->whereHas('watchers', fn ($q) => $q->where('users.id', $request->watcher_id));
+        }
+
+        // Open tasks whose due date moved away from the originally planned date.
+        if ($request->boolean('is_rescheduled')) {
+            $query->where('status', '!=', 'done')
+                ->whereNotNull('original_due_date')
+                ->whereColumn('due_date', '!=', 'original_due_date');
+        }
+
+        if ($request->filled('search')) {
+            $term = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_substr((string) $request->search, 0, 100)).'%';
+            $query->where(fn ($q) => $q->where('title', 'ilike', $term)->orWhere('description', 'ilike', $term));
         }
 
         // ── Sorting ──────────────────────────────────────────────────────────
@@ -108,15 +124,16 @@ class TaskController extends Controller
             'priority' => 'in:low,medium,high',
             'due_date' => 'nullable|date',
             'started_at' => 'nullable|date',
-            'milestone_id' => 'nullable|string|exists:milestones,id',
-            'sprint_id' => 'nullable|string|exists:sprints,id',
-            'project_status_id' => 'nullable|string|exists:project_statuses,id',
+            'milestone_id' => ['nullable', 'string', Rule::exists('milestones', 'id')->where('project_id', $project->id)],
+            'sprint_id' => ['nullable', 'string', Rule::exists('sprints', 'id')->where('project_id', $project->id)],
+            'project_status_id' => ['nullable', 'string', Rule::exists('project_statuses', 'id')->where('project_id', $project->id)],
             'estimate' => 'nullable|integer|min:0|max:9999',
+            'planned_minutes' => 'nullable|integer|min:0|max:1440',
             'assignee_ids' => 'nullable|array',
-            'assignee_ids.*' => 'string|exists:users,id',
+            'assignee_ids.*' => ['string', Rule::exists('workspace_members', 'user_id')->where('workspace_id', $workspace->id)],
             'label_ids' => 'nullable|array',
-            'label_ids.*' => 'string|exists:labels,id',
-            'template_id' => 'nullable|string|exists:task_templates,id',
+            'label_ids.*' => ['string', Rule::exists('labels', 'id')->where('workspace_id', $workspace->id)],
+            'template_id' => ['nullable', 'string', Rule::exists('task_templates', 'id')->where('project_id', $project->id)],
         ]);
 
         // Merge template defaults (request values override template)
@@ -171,6 +188,7 @@ class TaskController extends Controller
             'sprint_id' => $request->sprint_id,
             'project_status_id' => $projectStatusId,
             'estimate' => $request->estimate ?? ($templateData['estimate'] ?? null),
+            'planned_minutes' => $request->planned_minutes,
             'position' => $position,
             'status' => $statusSlug,
         ]));
@@ -244,52 +262,40 @@ class TaskController extends Controller
 
         $request->validate([
             'assignee_ids' => 'sometimes|nullable|array',
-            'assignee_ids.*' => 'string|exists:users,id',
+            'assignee_ids.*' => ['string', Rule::exists('workspace_members', 'user_id')->where('workspace_id', $workspace->id)],
             'label_ids' => 'sometimes|nullable|array',
-            'label_ids.*' => 'string|exists:labels,id',
-            'sprint_id' => 'sometimes|nullable|string|exists:sprints,id',
-            'project_status_id' => 'sometimes|nullable|string|exists:project_statuses,id',
+            'label_ids.*' => ['string', Rule::exists('labels', 'id')->where('workspace_id', $workspace->id)],
+            'sprint_id' => ['sometimes', 'nullable', 'string', Rule::exists('sprints', 'id')->where('project_id', $project->id)],
+            'project_status_id' => ['sometimes', 'nullable', 'string', Rule::exists('project_statuses', 'id')->where('project_id', $project->id)],
             'estimate' => 'sometimes|nullable|integer|min:0|max:9999',
+            'planned_minutes' => 'sometimes|nullable|integer|min:0|max:1440',
             'is_backlog' => 'sometimes|boolean',
+            'title' => 'sometimes|required|string|max:255',
+            'description' => 'sometimes|nullable|string',
+            'status' => 'sometimes|in:todo,in_progress,in_review,done',
+            'priority' => 'sometimes|in:low,medium,high',
+            'due_date' => 'sometimes|nullable|date',
+            'started_at' => 'sometimes|nullable|date',
+            'milestone_id' => ['sometimes', 'nullable', 'string', Rule::exists('milestones', 'id')->where('project_id', $project->id)],
+            'position' => 'sometimes|integer',
+            'backlog_position' => 'sometimes|nullable|integer',
         ]);
 
         $oldStatus = $task->status;
 
         $updateData = $request->only([
             'title', 'description', 'status', 'priority', 'due_date', 'started_at',
-            'milestone_id', 'sprint_id', 'project_status_id', 'estimate', 'position',
+            'milestone_id', 'sprint_id', 'project_status_id', 'estimate', 'planned_minutes', 'position',
             'is_backlog', 'backlog_position',
         ]);
 
-        // Sync status from project_status slug when project_status_id changes
+        // Status/column consistency and status history are handled by the Task model.
         $oldProjectStatusId = $task->project_status_id;
-        if ($request->filled('project_status_id')) {
-            $ps = ProjectStatus::find($request->project_status_id);
-            if ($ps) {
-                $slug = $ps->slug ?? ($ps->is_done ? 'done' : 'todo');
-                if (in_array($slug, ['todo', 'in_progress', 'in_review', 'done'])) {
-                    $updateData['status'] = $slug;
-                }
-            }
-        }
-
         $task->update($updateData);
-
-        // Log status history when project_status_id changes
-        if ($request->filled('project_status_id')
-            && $request->project_status_id !== $oldProjectStatusId
-        ) {
-            TaskStatusHistory::create([
-                'task_id' => $task->id,
-                'from_status_id' => $oldProjectStatusId,
-                'to_status_id' => $request->project_status_id,
-                'changed_by' => $request->user()->id,
-                'changed_at' => now(),
-            ]);
-        }
+        $newProjectStatusId = $task->project_status_id;
 
         // Notify watchers when status changes
-        if ($request->filled('status') && $request->status !== $oldStatus) {
+        if ($task->status !== $oldStatus) {
             $actorId = $request->user()->id;
             foreach ($task->watchers as $watcher) {
                 if ($watcher->id !== $actorId) {
@@ -334,10 +340,9 @@ class TaskController extends Controller
             $task->labels()->sync($request->label_ids ?? []);
         }
 
-        // Activity log for status change
-        if ($request->filled('project_status_id')
-            && $request->project_status_id !== $oldProjectStatusId
-        ) {
+        // Activity log for status change (from either project_status_id or status)
+        if ($newProjectStatusId !== $oldProjectStatusId && $newProjectStatusId) {
+            $request->merge(['project_status_id' => $newProjectStatusId]);
             DB::table('activity_logs')->insert([
                 'id' => (string) Str::uuid(),
                 'workspace_id' => $project->workspace_id,
@@ -459,8 +464,11 @@ class TaskController extends Controller
         );
     }
 
-    public function storeSubtask(Request $request, Workspace $workspace, Project $project, Task $parent): JsonResponse
+    public function storeSubtask(Request $request, Workspace $workspace, Project $project, Task $task): JsonResponse
     {
+        // The route parameter is {task}; it was bound as $parent, which Laravel resolved to an
+        // empty model, so every subtask creation returned 404.
+        $parent = $task;
         $this->projectRoleGate($workspace, $project, ['owner', 'admin', 'member']);
         abort_if($parent->project_id !== $project->id, 404);
 
@@ -470,7 +478,7 @@ class TaskController extends Controller
             'priority' => 'in:low,medium,high',
             'due_date' => 'nullable|date',
             'assignee_ids' => 'nullable|array',
-            'assignee_ids.*' => 'string|exists:users,id',
+            'assignee_ids.*' => ['string', Rule::exists('workspace_members', 'user_id')->where('workspace_id', $workspace->id)],
         ]);
 
         $position = $parent->children()->max('position') + 1;
@@ -512,24 +520,20 @@ class TaskController extends Controller
             'tasks.*.position' => 'required|integer',
         ]);
 
-        // Build a slug→status map for project statuses
-        $psMap = $project->statuses()->pluck('slug', 'id');
-
-        DB::transaction(function () use ($request, $project, $psMap) {
+        DB::transaction(function () use ($request, $project) {
             foreach ($request->tasks as $item) {
                 $update = ['position' => $item['position']];
 
                 if (! empty($item['project_status_id'])) {
                     $update['project_status_id'] = $item['project_status_id'];
-                    $slug = $psMap[$item['project_status_id']] ?? null;
-                    $update['status'] = in_array($slug, ['todo', 'in_progress', 'in_review', 'done'])
-                        ? $slug
-                        : 'todo';
                 } elseif (! empty($item['status'])) {
                     $update['status'] = $item['status'];
                 }
 
-                $project->tasks()->where('id', $item['id'])->update($update);
+                // Eloquent save (not a raw update) so the Task model keeps status/column
+                // consistent and records status history for drag-and-drop moves too.
+                $task = $project->tasks()->find($item['id']);
+                $task?->fill($update)->save();
             }
         });
 
@@ -542,9 +546,9 @@ class TaskController extends Controller
      */
     public function workspaceIndex(Request $request, Workspace $workspace): JsonResponse
     {
-        $this->wsGate($workspace);
+        $user = $this->wsGate($workspace);
 
-        $query = Task::whereHas('project', fn ($q) => $q->where('workspace_id', $workspace->id))
+        $query = Task::whereIn('project_id', $this->accessibleProjectIds($workspace, $user))
             ->whereNull('parent_id')
             ->with(['project:id,name', 'assignees:id,name']);
 

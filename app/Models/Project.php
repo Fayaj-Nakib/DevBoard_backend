@@ -78,4 +78,22 @@ class Project extends Model
             ->where('user_id', $user->id)
             ->value('role');
     }
+
+    /**
+     * The role the user effectively has in this project, for the UI:
+     * manager (workspace owner/admin, or project manager), editor, viewer, or null.
+     * Workspace members without a project row act as editors.
+     */
+    public function effectiveRole(User $user, ?string $workspaceRole = null): ?string
+    {
+        $workspaceRole ??= $this->workspace->userRole($user);
+        if (in_array($workspaceRole, ['owner', 'admin'], true)) {
+            return 'manager';
+        }
+        if ($workspaceRole === null) {
+            return null;
+        }
+
+        return $this->userRole($user) ?? ($workspaceRole === 'member' ? 'editor' : null);
+    }
 }

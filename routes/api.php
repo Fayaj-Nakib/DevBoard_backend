@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\BurndownController;
 use App\Http\Controllers\Api\CalendarController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\CustomFieldController;
+use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\ExportController;
 use App\Http\Controllers\Api\GitHubController;
 use App\Http\Controllers\Api\ImportController;
@@ -38,19 +39,21 @@ use Illuminate\Support\Facades\Route;
 Route::post('webhooks/github/{workspace}', [GitHubController::class, 'webhook']);
 
 // Public
-Route::prefix('auth')->group(function () {
+Route::prefix('auth')->middleware('throttle:auth')->group(function () {
     Route::post('/register', [AuthController::class, 'register']);
     Route::post('/login', [AuthController::class, 'login']);
     Route::post('/two-factor-challenge', [AuthController::class, 'twoFactorChallenge']);
 });
 
 // Protected
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'throttle:api', 'project.role'])->group(function () {
 
     // Auth
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::get('/auth/me', [AuthController::class, 'me']);
     Route::patch('/auth/me', [AuthController::class, 'updateMe']);
+    Route::put('/auth/password', [AuthController::class, 'updatePassword'])->middleware('throttle:auth');
+    Route::post('/auth/logout-others', [AuthController::class, 'logoutOthers']);
 
     // Workspaces
     Route::apiResource('workspaces', WorkspaceController::class);
@@ -98,6 +101,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Analytics / Stats
     Route::get('workspaces/{workspace}/projects/{project}/stats', [StatsController::class, 'projectStats']);
     Route::get('workspaces/{workspace}/stats', [StatsController::class, 'workspaceStats']);
+    Route::get('workspaces/{workspace}/dashboard', [DashboardController::class, 'show']);
     Route::get('workspaces/{workspace}/projects/{project}/velocity', [StatsController::class, 'velocity']);
 
     // Milestones
@@ -109,6 +113,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('workspaces/{workspace}/projects/{project}/sprints/{sprint}', [SprintController::class, 'show']);
     Route::patch('workspaces/{workspace}/projects/{project}/sprints/{sprint}', [SprintController::class, 'update']);
     Route::delete('workspaces/{workspace}/projects/{project}/sprints/{sprint}', [SprintController::class, 'destroy']);
+    Route::post('workspaces/{workspace}/projects/{project}/sprints/{sprint}/complete', [SprintController::class, 'complete']);
     Route::post('workspaces/{workspace}/projects/{project}/sprints/{sprint}/tasks', [SprintController::class, 'addTask']);
     Route::delete('workspaces/{workspace}/projects/{project}/sprints/{sprint}/tasks/{task}', [SprintController::class, 'removeTask']);
     Route::get('workspaces/{workspace}/projects/{project}/sprints/{sprint}/burndown', [BurndownController::class, 'show']);
