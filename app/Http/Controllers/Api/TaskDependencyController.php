@@ -38,7 +38,7 @@ class TaskDependencyController extends Controller
     {
         $data = $request->validate([
             // Only tasks of projects in the same workspace (no cross-tenant links).
-            'depends_on_id' => ['required', 'string', 'different:'.$task->id,
+            'depends_on_id' => ['required', 'string', Rule::notIn([$task->id]),
                 Rule::exists('tasks', 'id')->whereIn('project_id', Project::where('workspace_id', $task->project->workspace_id)->select('id'))],
             'type' => 'required|in:blocks,is_blocked_by,relates_to,duplicates',
         ]);

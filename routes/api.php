@@ -111,6 +111,7 @@ Route::middleware(['auth:sanctum', 'throttle:api', 'project.role'])->group(funct
     Route::get('workspaces/{workspace}/projects/{project}/sprints/{sprint}', [SprintController::class, 'show']);
     Route::patch('workspaces/{workspace}/projects/{project}/sprints/{sprint}', [SprintController::class, 'update']);
     Route::delete('workspaces/{workspace}/projects/{project}/sprints/{sprint}', [SprintController::class, 'destroy']);
+    Route::post('workspaces/{workspace}/projects/{project}/sprints/{sprint}/complete', [SprintController::class, 'complete']);
     Route::post('workspaces/{workspace}/projects/{project}/sprints/{sprint}/tasks', [SprintController::class, 'addTask']);
     Route::delete('workspaces/{workspace}/projects/{project}/sprints/{sprint}/tasks/{task}', [SprintController::class, 'removeTask']);
     Route::get('workspaces/{workspace}/projects/{project}/sprints/{sprint}/burndown', [BurndownController::class, 'show']);

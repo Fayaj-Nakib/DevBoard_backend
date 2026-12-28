@@ -191,4 +191,10 @@ class ProjectRoleTest extends TestCase
         $this->actingAs($this->memberWithProjectRole('viewer'));
         $this->getJson($this->p())->assertOk()->assertJsonPath('my_role', 'viewer');
     }
+
+    public function test_task_cannot_depend_on_itself(): void
+    {
+        $this->postJson("/api/tasks/{$this->task->id}/dependencies", ['depends_on_id' => $this->task->id, 'type' => 'relates_to'])
+            ->assertStatus(422);
+    }
 }

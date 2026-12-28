@@ -241,4 +241,45 @@ class TaskLifecycleTest extends TestCase
             ->assertJsonPath('due_date', '2030-01-05')
             ->assertJsonPath('original_due_date', '2030-01-05');
     }
+
+    public function test_sprint_show_includes_summary(): void
+    {
+        $sprint = Sprint::create([
+            'project_id' => $this->project->id, 'created_by' => $this->owner->id, 'name' => 'W1',
+            'start_date' => '2030-01-01', 'end_date' => '2030-01-07', 'status' => 'active',
+        ]);
+        $a = $this->newTask(['sprint_id' => $sprint->id, 'estimate' => 3, 'planned_minutes' => 30]);
+        $this->newTask(['title' => 'b', 'sprint_id' => $sprint->id, 'estimate' => 2, 'planned_minutes' => 15]);
+        $this->patchJson($this->url("/{$a->id}"), ['status' => 'done'])->assertOk();
+
+        $this->getJson("/api/workspaces/{$this->workspace->id}/projects/{$this->project->id}/sprints/{$sprint->id}")
+            ->assertOk()
+            ->assertJsonPath('tasks_count', 2)
+            ->assertJsonPath('open_tasks_count', 1)
+            ->assertJsonPath('total_points', 5)
+            ->assertJsonPath('completed_points', 3)
+            ->assertJsonPath('planned_minutes', 45);
+    }
+
+    public function test_completing_a_sprint_moves_open_tasks(): void
+    {
+        $mk = fn ($name, $status) => Sprint::create([
+            'project_id' => $this->project->id, 'created_by' => $this->owner->id, 'name' => $name, 'status' => $status,
+        ]);
+        $w1 = $mk('W1', 'active');
+        $w2 = $mk('W2', 'planning');
+        $done = $this->newTask(['sprint_id' => $w1->id]);
+        $open = $this->newTask(['title' => 'open', 'sprint_id' => $w1->id]);
+        $this->patchJson($this->url("/{$done->id}"), ['status' => 'done'])->assertOk();
+        $base = "/api/workspaces/{$this->workspace->id}/projects/{$this->project->id}/sprints";
+
+        $this->postJson("{$base}/{$w1->id}/complete", ['move_to' => $w1->id])->assertStatus(422);
+
+        $this->postJson("{$base}/{$w1->id}/complete", ['move_to' => $w2->id, 'retrospective' => 'Slipped: one task'])
+            ->assertOk()->assertJsonPath('moved_tasks', 1)->assertJsonPath('sprint.status', 'completed');
+
+        $this->assertSame($w2->id, $open->refresh()->sprint_id);
+        $this->assertSame($w1->id, $done->refresh()->sprint_id);       // finished work stays in its sprint
+        $this->assertSame('Slipped: one task', $w1->refresh()->retrospective);
+    }
 }
