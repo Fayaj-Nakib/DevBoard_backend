@@ -13,7 +13,6 @@ use App\Jobs\WebhookDispatchJob;
 use App\Models\Project;
 use App\Models\ProjectStatus;
 use App\Models\Task;
-use App\Models\TaskStatusHistory;
 use App\Models\TaskTemplate;
 use App\Models\User;
 use App\Models\Workspace;
@@ -116,6 +115,7 @@ class TaskController extends Controller
             'sprint_id' => 'nullable|string|exists:sprints,id',
             'project_status_id' => 'nullable|string|exists:project_statuses,id',
             'estimate' => 'nullable|integer|min:0|max:9999',
+            'planned_minutes' => 'nullable|integer|min:0|max:1440',
             'assignee_ids' => 'nullable|array',
             'assignee_ids.*' => 'string|exists:users,id',
             'label_ids' => 'nullable|array',
@@ -175,6 +175,7 @@ class TaskController extends Controller
             'sprint_id' => $request->sprint_id,
             'project_status_id' => $projectStatusId,
             'estimate' => $request->estimate ?? ($templateData['estimate'] ?? null),
+            'planned_minutes' => $request->planned_minutes,
             'position' => $position,
             'status' => $statusSlug,
         ]));
@@ -254,46 +255,34 @@ class TaskController extends Controller
             'sprint_id' => 'sometimes|nullable|string|exists:sprints,id',
             'project_status_id' => 'sometimes|nullable|string|exists:project_statuses,id',
             'estimate' => 'sometimes|nullable|integer|min:0|max:9999',
+            'planned_minutes' => 'sometimes|nullable|integer|min:0|max:1440',
             'is_backlog' => 'sometimes|boolean',
+            'title' => 'sometimes|required|string|max:255',
+            'description' => 'sometimes|nullable|string',
+            'status' => 'sometimes|in:todo,in_progress,in_review,done',
+            'priority' => 'sometimes|in:low,medium,high',
+            'due_date' => 'sometimes|nullable|date',
+            'started_at' => 'sometimes|nullable|date',
+            'milestone_id' => 'sometimes|nullable|string|exists:milestones,id',
+            'position' => 'sometimes|integer',
+            'backlog_position' => 'sometimes|nullable|integer',
         ]);
 
         $oldStatus = $task->status;
 
         $updateData = $request->only([
             'title', 'description', 'status', 'priority', 'due_date', 'started_at',
-            'milestone_id', 'sprint_id', 'project_status_id', 'estimate', 'position',
+            'milestone_id', 'sprint_id', 'project_status_id', 'estimate', 'planned_minutes', 'position',
             'is_backlog', 'backlog_position',
         ]);
 
-        // Sync status from project_status slug when project_status_id changes
+        // Status/column consistency and status history are handled by the Task model.
         $oldProjectStatusId = $task->project_status_id;
-        if ($request->filled('project_status_id')) {
-            $ps = ProjectStatus::find($request->project_status_id);
-            if ($ps) {
-                $slug = $ps->slug ?? ($ps->is_done ? 'done' : 'todo');
-                if (in_array($slug, ['todo', 'in_progress', 'in_review', 'done'])) {
-                    $updateData['status'] = $slug;
-                }
-            }
-        }
-
         $task->update($updateData);
-
-        // Log status history when project_status_id changes
-        if ($request->filled('project_status_id')
-            && $request->project_status_id !== $oldProjectStatusId
-        ) {
-            TaskStatusHistory::create([
-                'task_id' => $task->id,
-                'from_status_id' => $oldProjectStatusId,
-                'to_status_id' => $request->project_status_id,
-                'changed_by' => $request->user()->id,
-                'changed_at' => now(),
-            ]);
-        }
+        $newProjectStatusId = $task->project_status_id;
 
         // Notify watchers when status changes
-        if ($request->filled('status') && $request->status !== $oldStatus) {
+        if ($task->status !== $oldStatus) {
             $actorId = $request->user()->id;
             foreach ($task->watchers as $watcher) {
                 if ($watcher->id !== $actorId) {
@@ -338,10 +327,9 @@ class TaskController extends Controller
             $task->labels()->sync($request->label_ids ?? []);
         }
 
-        // Activity log for status change
-        if ($request->filled('project_status_id')
-            && $request->project_status_id !== $oldProjectStatusId
-        ) {
+        // Activity log for status change (from either project_status_id or status)
+        if ($newProjectStatusId !== $oldProjectStatusId && $newProjectStatusId) {
+            $request->merge(['project_status_id' => $newProjectStatusId]);
             DB::table('activity_logs')->insert([
                 'id' => (string) Str::uuid(),
                 'workspace_id' => $project->workspace_id,
@@ -516,24 +504,20 @@ class TaskController extends Controller
             'tasks.*.position' => 'required|integer',
         ]);
 
-        // Build a slug→status map for project statuses
-        $psMap = $project->statuses()->pluck('slug', 'id');
-
-        DB::transaction(function () use ($request, $project, $psMap) {
+        DB::transaction(function () use ($request, $project) {
             foreach ($request->tasks as $item) {
                 $update = ['position' => $item['position']];
 
                 if (! empty($item['project_status_id'])) {
                     $update['project_status_id'] = $item['project_status_id'];
-                    $slug = $psMap[$item['project_status_id']] ?? null;
-                    $update['status'] = in_array($slug, ['todo', 'in_progress', 'in_review', 'done'])
-                        ? $slug
-                        : 'todo';
                 } elseif (! empty($item['status'])) {
                     $update['status'] = $item['status'];
                 }
 
-                $project->tasks()->where('id', $item['id'])->update($update);
+                // Eloquent save (not a raw update) so the Task model keeps status/column
+                // consistent and records status history for drag-and-drop moves too.
+                $task = $project->tasks()->find($item['id']);
+                $task?->fill($update)->save();
             }
         });
 

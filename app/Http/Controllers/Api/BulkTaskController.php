@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class BulkTaskController extends Controller
 {
@@ -23,9 +24,13 @@ class BulkTaskController extends Controller
             'action' => 'required|in:move_status,assign,add_label,remove_label,set_milestone,delete',
             'payload' => 'sometimes|array',
             'payload.status' => 'required_if:action,move_status|in:todo,in_progress,in_review,done',
-            'payload.user_id' => 'required_if:action,assign|string|exists:users,id',
-            'payload.label_id' => 'required_if:action,add_label|required_if:action,remove_label|string|exists:labels,id',
-            'payload.milestone_id' => 'nullable|string|exists:milestones,id',
+            // Referenced records must belong to this workspace / project (tenant isolation).
+            'payload.user_id' => ['required_if:action,assign', 'string',
+                Rule::exists('workspace_members', 'user_id')->where('workspace_id', $workspace->id)],
+            'payload.label_id' => ['required_if:action,add_label', 'required_if:action,remove_label', 'string',
+                Rule::exists('labels', 'id')->where('workspace_id', $workspace->id)],
+            'payload.milestone_id' => ['nullable', 'string',
+                Rule::exists('milestones', 'id')->where('project_id', $project->id)],
         ]);
 
         // Scope to this project for workspace safety

@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Validation\ValidationException;
 
 class Task extends Model
 {
@@ -21,7 +22,7 @@ class Task extends Model
         'is_backlog', 'backlog_position',
         'recurrence_rule', 'recurrence_ends_at', 'recurrence_parent_id',
         'github_issue_number', 'github_pr_number', 'github_pr_state',
-        'external_id',
+        'external_id', 'planned_minutes', 'original_due_date', 'completed_at',
     ];
 
     protected $casts = [
@@ -33,7 +34,91 @@ class Task extends Model
         'recurrence_ends_at' => 'datetime',
         'github_issue_number' => 'integer',
         'github_pr_number' => 'integer',
+        'planned_minutes' => 'integer',
+        'original_due_date' => 'date',
+        'completed_at' => 'datetime',
     ];
+
+    /** Legacy `status` values the tasks_status_check constraint allows. */
+    public const STATUS_SLUGS = ['todo', 'in_progress', 'in_review', 'done'];
+
+    /**
+     * Keep `status` (legacy enum used by stats/filters) and `project_status_id`
+     * (board column) consistent on every Eloquent write path — task update,
+     * drag-and-drop reorder, bulk actions, dashboard toggle — and record each
+     * column change in task_status_history so burndown/reporting can rely on it.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Task $task) {
+            $task->syncStatusAndColumn();
+
+            if ($task->isDirty('status') || ! $task->exists) {
+                if ($task->status === 'done') {
+                    if (! $task->isDirty('completed_at') && ($task->getOriginal('status') !== 'done' || ! $task->completed_at)) {
+                        $task->completed_at = now();
+                    }
+                } else {
+                    $task->completed_at = null;
+                }
+            }
+
+            if ($task->due_date && ! $task->original_due_date) {
+                $task->original_due_date = $task->due_date;
+            }
+        });
+
+        static::updated(function (Task $task) {
+            if ($task->wasChanged('project_status_id') && $task->project_status_id) {
+                TaskStatusHistory::create([
+                    'task_id' => $task->id,
+                    'from_status_id' => $task->getOriginal('project_status_id'),
+                    'to_status_id' => $task->project_status_id,
+                    'changed_by' => auth()->id() ?? $task->created_by,
+                    'changed_at' => now(),
+                ]);
+            }
+        });
+    }
+
+    private function syncStatusAndColumn(): void
+    {
+        if (! $this->project_id) {
+            return;
+        }
+
+        if ($this->isDirty('project_status_id') && $this->project_status_id) {
+            $column = ProjectStatus::where('project_id', $this->project_id)->find($this->project_status_id);
+            if (! $column) {
+                throw ValidationException::withMessages(['project_status_id' => 'The status does not belong to this project.']);
+            }
+            $this->status = in_array($column->slug, self::STATUS_SLUGS, true)
+                ? $column->slug
+                : ($column->is_done ? 'done' : 'todo');
+
+            return;
+        }
+
+        if (! $this->isDirty('status') || ! $this->status) {
+            return;
+        }
+
+        // Status changed without a column (e.g. dashboard checkbox, bulk move): move the card too.
+        $current = $this->project_status_id ? ProjectStatus::find($this->project_status_id) : null;
+        if ($current && ($current->slug === $this->status || ($this->status === 'done') === (bool) $current->is_done && ! in_array($current->slug, self::STATUS_SLUGS, true))) {
+            return;
+        }
+
+        $columns = ProjectStatus::where('project_id', $this->project_id)->orderBy('position')->get();
+        $target = $columns->firstWhere('slug', $this->status)
+            ?? ($this->status === 'done'
+                ? $columns->firstWhere('is_done', true)
+                : ($columns->where('is_done', false)->firstWhere('is_default', true) ?? $columns->firstWhere('is_done', false)));
+
+        if ($target) {
+            $this->project_status_id = $target->id;
+        }
+    }
 
     public function project(): BelongsTo
     {
