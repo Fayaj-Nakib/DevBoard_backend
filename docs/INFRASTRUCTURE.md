@@ -27,9 +27,12 @@ Browser ──HTTPS──► Vercel (Next.js frontend)
 
 **Legacy (do not use):** Render service `DevBoard_backend` (`srv-d7fbh74vikkc73ato7s0`,
 https://devboard-backend-50cx.onrender.com) in the same Render workspace, connected to the
-previous Neon database. It is intentionally left untouched for now. Because it also
-auto-deploys from `main`, every merge to `main` redeploys it too. Once it is no longer
-needed: suspend it, then delete it (Render dashboard → service → Settings).
+previous Neon database (not reachable). No frontend uses it. Retire it in two steps:
+
+1. Render → `DevBoard_backend` → Settings → Build & Deploy → **Auto-Deploy: Off**, so merges
+   to `main` no longer rebuild it.
+2. Same page, bottom → **Suspend Web Service**. It stops serving and stops using free
+   instance hours, and can be resumed. Delete it later, once you are sure nothing is needed from it.
 
 Other services in the same Render workspace (`basha-ledger-synthetic`, `doctor-tracker-api`)
 share the free-tier instance hours.
@@ -155,7 +158,6 @@ Never point `DB_URL` at a pooled (`-pooler`) endpoint for migrations. The servic
 3. **No password reset.** Mail is `log`, and there is no forgot-password flow. Losing the password requires direct database access.
 4. **Open registration.** Anyone can create an account. Tenant isolation is enforced and tested, but there is no invite-only mode, email verification or CAPTCHA.
 5. **Orphaned attachments.** Attachments are polymorphic (no FK). Deleting a task, project or workspace leaves attachment rows and files behind. Do not run a global cleanup in production; fix in code first.
-6. **Legacy Render service** still runs and redeploys from `main` (see above). Suspend or delete it once no longer needed.
-7. **Milestone progress** is missing from the milestone list API, so settings shows no percentage. Fixed in backend PR #5 (`fix/milestone-list-progress`), not yet merged.
-8. **Single region, no monitoring.** Consider a free uptime monitor on `/up` and Render notifications for failed deploys.
-9. **Cold starts.** The first request after idle can exceed frontend timeouts. The app recovers on retry.
+6. **Legacy Render service:** retire it as described above.
+7. **Single region, no monitoring.** Consider a free uptime monitor on `/up` and Render notifications for failed deploys.
+8. **Cold starts.** The first request after idle can exceed frontend timeouts. The app recovers on retry.
