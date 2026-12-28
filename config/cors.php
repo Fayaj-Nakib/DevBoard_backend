@@ -15,12 +15,14 @@ return [
      * https://devboard.fayajnakib.com,https://dev-board-frontend.vercel.app
      * (keep the old origin listed while users move to a new domain).
      */
-    'allowed_origins' => array_filter(
+    // FRONTEND_URL plus CORS_EXTRA_ORIGINS (both comma-separated). The extra list defaults
+    // to the custom domain so it works without changing the hosting environment.
+    'allowed_origins' => array_values(array_unique(array_filter(
         array_map(
             fn (string $o) => rtrim(trim($o), '/'),
-            explode(',', env('FRONTEND_URL', 'http://localhost:3000'))
+            explode(',', env('FRONTEND_URL', 'http://localhost:3000').','.env('CORS_EXTRA_ORIGINS', 'https://devboard.fayajnakib.com'))
         )
-    ),
+    ))),
 
     'allowed_origins_patterns' => [],
 

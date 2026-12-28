@@ -4,6 +4,7 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     plan: free
+    region: singapore
     branch: main
     autoDeploy: true
     healthCheckPath: /up
@@ -18,19 +19,21 @@ services:
       - key: APP_URL
         sync: false                  # Set to your Render service URL after deploy
 
+      # ── Logging (container filesystem is ephemeral; Render keeps stderr) ──
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: LOG_LEVEL
+        value: info
+
+      # ── Realtime (no Pusher/Reverb on the free tier) ────────────
+      - key: BROADCAST_CONNECTION
+        value: "null"
+
       # ── Database (Neon PostgreSQL) ──────────────────────────────
       - key: DB_CONNECTION
         value: pgsql
-      - key: DB_HOST
-        sync: false                  # From Neon dashboard
-      - key: DB_PORT
-        value: "5432"
-      - key: DB_DATABASE
-        sync: false
-      - key: DB_USERNAME
-        sync: false
-      - key: DB_PASSWORD
-        sync: false
+      - key: DB_URL
+        sync: false                  # Neon connection string (postgresql://…?sslmode=require)
       - key: DB_SSLMODE
         value: require               # Neon requires SSL
 
@@ -44,24 +47,16 @@ services:
       - key: SESSION_DRIVER
         value: file
 
-      # ── Mail (Gmail SMTP) ──────────────────────────────────────
+      # ── Mail ─────────────────────────────────────────────────────
+      # "log" until SMTP credentials exist: assignment/digest mails are written to
+      # the log instead of failing the request. Switch to smtp + MAIL_* to send.
       - key: MAIL_MAILER
-        value: smtp
-      - key: MAIL_HOST
-        value: smtp.gmail.com
-      - key: MAIL_PORT
-        value: "587"
-      - key: MAIL_ENCRYPTION
-        value: tls
-      - key: MAIL_USERNAME
-        sync: false                  # Your Gmail address
-      - key: MAIL_PASSWORD
-        sync: false                  # Gmail App Password (not your login password)
-      - key: MAIL_FROM_ADDRESS
-        sync: false
+        value: log
       - key: MAIL_FROM_NAME
         value: DevBoard
 
       # ── CORS ───────────────────────────────────────────────────
       - key: FRONTEND_URL
         sync: false                  # Frontend origin(s), comma-separated, e.g. https://devboard.fayajnakib.com,https://dev-board-frontend.vercel.app
+      - key: CORS_EXTRA_ORIGINS
+        value: https://devboard.fayajnakib.com
