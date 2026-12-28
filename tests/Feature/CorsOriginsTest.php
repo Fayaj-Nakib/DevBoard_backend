@@ -19,14 +19,43 @@ class CorsOriginsTest extends TestCase
 
     public function test_config_merges_frontend_url_with_extra_origins(): void
     {
-        putenv('FRONTEND_URL=https://dev-board-frontend.vercel.app/');
-        putenv('CORS_EXTRA_ORIGINS');
-        $origins = (require base_path('config/cors.php'))['allowed_origins'];
-        $this->assertSame(['https://dev-board-frontend.vercel.app', 'https://devboard.fayajnakib.com'], $origins);
+        $saved = [];
+        foreach (['FRONTEND_URL', 'CORS_EXTRA_ORIGINS'] as $k) {
+            $saved[$k] = [$_ENV[$k] ?? null, $_SERVER[$k] ?? null, getenv($k)];
+        }
+        $set = function (string $k, ?string $v): void {
+            if ($v === null) {
+                unset($_ENV[$k], $_SERVER[$k]);
+                putenv($k);
+            } else {
+                $_ENV[$k] = $_SERVER[$k] = $v;
+                putenv("$k=$v");
+            }
+        };
 
-        putenv('FRONTEND_URL=https://devboard.fayajnakib.com,https://dev-board-frontend.vercel.app');
-        $origins = (require base_path('config/cors.php'))['allowed_origins'];
-        $this->assertSame(['https://devboard.fayajnakib.com', 'https://dev-board-frontend.vercel.app'], $origins);
-        putenv('FRONTEND_URL');
+        try {
+            $set('CORS_EXTRA_ORIGINS', null);
+            $set('FRONTEND_URL', 'https://dev-board-frontend.vercel.app/');
+            $this->assertSame(
+                ['https://dev-board-frontend.vercel.app', 'https://devboard.fayajnakib.com'],
+                (require base_path('config/cors.php'))['allowed_origins'],
+            );
+
+            $set('FRONTEND_URL', 'https://devboard.fayajnakib.com,https://dev-board-frontend.vercel.app');
+            $this->assertSame(
+                ['https://devboard.fayajnakib.com', 'https://dev-board-frontend.vercel.app'],
+                (require base_path('config/cors.php'))['allowed_origins'],
+            );
+        } finally {
+            foreach ($saved as $k => [$env, $server, $put]) {
+                $env === null ? $set($k, null) : $set($k, $env);
+                if ($server !== null) {
+                    $_SERVER[$k] = $server;
+                }
+                if ($put === false) {
+                    putenv($k);
+                }
+            }
+        }
     }
 }
