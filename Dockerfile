@@ -33,6 +33,11 @@ RUN mkdir -p storage/framework/{sessions,views,cache} storage/logs bootstrap/cac
     && chown -R www-data:www-data storage bootstrap/cache \
     && chmod -R 775 storage bootstrap/cache
 
+# nginx workers run as www-data (see docker/nginx.conf). Alpine's nginx package owns its
+# temp dirs as "nginx", so request bodies > 16 KB (imports, attachments) and large
+# FastCGI responses failed with 500 "Permission denied". Hand them to www-data.
+RUN mkdir -p /var/lib/nginx/tmp && chown -R www-data:www-data /var/lib/nginx
+
 # ── Config ────────────────────────────────────────────────────────────────────
 COPY docker/nginx.conf    /etc/nginx/nginx.conf
 COPY docker/start.sh      /start.sh
