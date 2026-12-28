@@ -73,6 +73,8 @@ class SprintController extends Controller
             'start_date' => 'nullable|date',
             'end_date' => 'nullable|date|after_or_equal:start_date',
             'status' => 'sometimes|in:planning,active,completed',
+            // Weekly review: what went well, what slipped, what changes next week.
+            'retrospective' => 'nullable|string|max:20000',
         ]);
 
         // Only one active sprint per project

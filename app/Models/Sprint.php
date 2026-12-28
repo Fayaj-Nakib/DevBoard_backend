@@ -20,7 +20,7 @@ class Sprint extends Model
         'start_date',
         'end_date',
         'status',
-        'external_id',
+        'external_id', 'retrospective',
     ];
 
     protected $casts = [

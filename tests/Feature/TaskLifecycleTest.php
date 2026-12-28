@@ -218,4 +218,17 @@ class TaskLifecycleTest extends TestCase
         $this->getJson("/api/workspaces/{$this->workspace->id}/projects/{$this->project->id}/sprints/{$sprint->id}/burndown")
             ->assertOk()->assertJsonPath('sprint.unit', 'points')->assertJsonPath('sprint.total_points', 8);
     }
+
+    public function test_sprint_retrospective_is_saved(): void
+    {
+        $sprint = Sprint::create([
+            'project_id' => $this->project->id, 'created_by' => $this->owner->id, 'name' => 'W1',
+            'start_date' => '2030-01-01', 'end_date' => '2030-01-07', 'status' => 'active',
+        ]);
+
+        $this->patchJson("/api/workspaces/{$this->workspace->id}/projects/{$this->project->id}/sprints/{$sprint->id}", [
+            'retrospective' => "Went well: lists\nSlipped: sets",
+            'status' => 'completed',
+        ])->assertOk()->assertJsonPath('retrospective', "Went well: lists\nSlipped: sets");
+    }
 }

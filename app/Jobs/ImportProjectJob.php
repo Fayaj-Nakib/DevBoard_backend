@@ -175,6 +175,7 @@ class ImportProjectJob implements ShouldQueue
                 'import_job_id' => $importJob->id,
                 'project_id' => $importJob->project_id,
                 'project_name' => $importJob->project->name,
+                'workspace_id' => $importJob->project->workspace_id,
                 'tasks_created' => $tasksCreated,
             ],
             'created_at' => now(),

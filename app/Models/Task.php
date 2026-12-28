@@ -220,4 +220,22 @@ class Task extends Model
     {
         return $this->hasMany(CustomFieldValue::class);
     }
+
+    /**
+     * Fields every task notification carries, so the client can build a link to the task
+     * (workspace and project ids) without guessing.
+     */
+    public function notificationContext(): array
+    {
+        $project = $this->project;
+
+        return [
+            'task_id' => $this->id,
+            'task_title' => $this->title,
+            'project' => $project?->name,          // kept for older clients
+            'project_name' => $project?->name,
+            'project_id' => $this->project_id,
+            'workspace_id' => $project?->workspace_id,
+        ];
+    }
 }

@@ -146,9 +146,7 @@ class ExecuteAutomationAction implements ShouldQueue
                 'user_id' => $user->id,
                 'type' => 'TaskUpdated',
                 'data' => [
-                    'task_id' => $this->task->id,
-                    'task_title' => $this->task->title,
-                    'project' => $this->task->project->name,
+                    ...$this->task->notificationContext(),
                     'action' => 'automation_triggered',
                     'message' => $message,
                 ],

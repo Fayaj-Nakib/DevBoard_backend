@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Notification;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
@@ -135,6 +136,12 @@ class TaskTest extends TestCase
         $this->assertDatabaseHas('notifications', [
             'user_id' => $assignee->id,
         ]);
+
+        // It carries what the client needs to link to the task.
+        $data = Notification::where('user_id', $assignee->id)->firstOrFail()->data;
+        $this->assertSame($this->workspace->id, $data['workspace_id']);
+        $this->assertSame($this->project->id, $data['project_id']);
+        $this->assertNotEmpty($data['task_id']);
     }
 
     // ------------------------------------------------------------------ show

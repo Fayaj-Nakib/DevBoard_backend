@@ -29,9 +29,7 @@ class SendMentionNotification implements ShouldQueue
             'user_id' => $this->mentioned->id,
             'type' => 'Mentioned',
             'data' => [
-                'task_id' => $task->id,
-                'task_title' => $task->title,
-                'project' => $task->project->name,
+                ...$task->notificationContext(),
                 'comment_id' => $this->comment->id,
                 'mentioned_by' => $this->comment->user->name,
             ],
