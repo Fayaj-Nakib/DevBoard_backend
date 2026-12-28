@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Support\LocalDate;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,7 +27,7 @@ class StatsController extends Controller
         $this->projectGate($workspace, $project);
 
         $days = max(1, (int) ($request->query('days', 30)));
-        $today = now()->toDateString();
+        $today = LocalDate::todayString($request);
         $base = $project->tasks()->whereNull('parent_id');
 
         $total = (int) $base->count();
@@ -132,7 +133,7 @@ class StatsController extends Controller
         $this->gate($workspace);
 
         $days = max(1, (int) ($request->query('days', 30)));
-        $today = now()->toDateString();
+        $today = LocalDate::todayString($request);
         $projectIds = $this->accessibleProjectIds($workspace, $request->user());
         $base = DB::table('tasks')->whereIn('project_id', $projectIds)->whereNull('parent_id');
 

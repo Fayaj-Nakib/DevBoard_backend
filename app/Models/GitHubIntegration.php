@@ -10,6 +10,9 @@ class GitHubIntegration extends Model
 {
     use HasUuid;
 
+    // "GitHubIntegration" snake-cases to git_hub_integrations; the migration creates github_integrations.
+    protected $table = 'github_integrations';
+
     protected $fillable = ['workspace_id', 'access_token', 'github_username', 'webhook_secret'];
 
     protected $hidden = ['access_token'];

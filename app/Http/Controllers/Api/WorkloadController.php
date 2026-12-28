@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Project;
 use App\Models\Workspace;
+use App\Support\LocalDate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -34,7 +35,7 @@ class WorkloadController extends Controller
 
         $tasks = $query->orderBy('due_date')->get(['id', 'title', 'due_date', 'status', 'priority', 'estimate', 'planned_minutes', 'project_status_id']);
 
-        $today = now()->toDateString();
+        $today = LocalDate::todayString($request);
         $byAssignee = [];
         $bucket = function (string $id, string $name, ?string $email) use (&$byAssignee) {
             $byAssignee[$id] ??= [

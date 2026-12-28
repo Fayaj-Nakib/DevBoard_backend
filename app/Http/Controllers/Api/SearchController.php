@@ -23,15 +23,17 @@ class SearchController extends Controller
         $this->wsGate($workspace, ['owner', 'admin', 'member']);
 
         $projectIds = $workspace->projects()->pluck('id');
-        $like = '%'.$q.'%';
+        // Escape LIKE wildcards so "50%" or "a_b" match literally.
+        $like = '%'.addcslashes(mb_strtolower($q), '%_\\').'%';
 
         // Tasks — search title and description (ILIKE for PostgreSQL)
+        // Columns are qualified: tasks and projects both have "description" (was a 500).
         $tasks = DB::table('tasks')
-            ->whereIn('project_id', $projectIds)
-            ->whereNull('parent_id')
+            ->whereIn('tasks.project_id', $projectIds)
+            ->whereNull('tasks.parent_id')
             ->where(function ($query) use ($like) {
-                $query->whereRaw('LOWER(title) LIKE ?', [strtolower($like)])
-                    ->orWhereRaw('LOWER(description) LIKE ?', [strtolower($like)]);
+                $query->whereRaw('LOWER(tasks.title) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(tasks.description) LIKE ?', [$like]);
             })
             ->join('projects', 'tasks.project_id', '=', 'projects.id')
             ->select('tasks.id', 'tasks.title', 'tasks.status', 'tasks.priority', 'tasks.project_id', 'projects.name as project_name')
@@ -50,7 +52,7 @@ class SearchController extends Controller
         // Projects
         $projects = DB::table('projects')
             ->whereIn('id', $projectIds)
-            ->whereRaw('LOWER(name) LIKE ?', [strtolower($like)])
+            ->whereRaw('LOWER(name) LIKE ?', [$like])
             ->select('id', 'name', 'status', 'description')
             ->limit(5)
             ->get()
@@ -66,7 +68,7 @@ class SearchController extends Controller
             ->join('tasks', 'comments.task_id', '=', 'tasks.id')
             ->join('users', 'comments.user_id', '=', 'users.id')
             ->whereIn('tasks.project_id', $projectIds)
-            ->whereRaw('LOWER(comments.body) LIKE ?', [strtolower($like)])
+            ->whereRaw('LOWER(comments.body) LIKE ?', [$like])
             ->select(
                 'comments.id', 'comments.body', 'comments.task_id',
                 'tasks.title as task_title', 'tasks.project_id',
@@ -89,8 +91,8 @@ class SearchController extends Controller
             ->join('users', 'workspace_members.user_id', '=', 'users.id')
             ->where('workspace_members.workspace_id', $workspace->id)
             ->where(function ($query) use ($like) {
-                $query->whereRaw('LOWER(users.name) LIKE ?', [strtolower($like)])
-                    ->orWhereRaw('LOWER(users.email) LIKE ?', [strtolower($like)]);
+                $query->whereRaw('LOWER(users.name) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(users.email) LIKE ?', [$like]);
             })
             ->select('users.id', 'users.name', 'users.email')
             ->limit(5)

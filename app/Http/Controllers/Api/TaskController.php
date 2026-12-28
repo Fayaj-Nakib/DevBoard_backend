@@ -16,6 +16,7 @@ use App\Models\Task;
 use App\Models\TaskTemplate;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Support\LocalDate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -35,6 +36,7 @@ class TaskController extends Controller
                 'assignees', 'creator:id,name', 'labels',
                 'children.assignees',
                 'projectStatus:id,name,color,slug,is_done,position',
+                'sprint:id,name,start_date,end_date,status',
             ]);
 
         // ── Filters ─────────────────────────────────────────────────────────
@@ -73,7 +75,7 @@ class TaskController extends Controller
         }
 
         if ($request->boolean('is_overdue')) {
-            $query->whereDate('due_date', '<', today())
+            $query->whereDate('due_date', '<', LocalDate::todayString($request))
                 ->where('status', '!=', 'done');
         }
 
