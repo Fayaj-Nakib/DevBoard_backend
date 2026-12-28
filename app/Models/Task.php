@@ -26,8 +26,8 @@ class Task extends Model
     ];
 
     protected $casts = [
-        'due_date' => 'date',
-        'started_at' => 'date',
+        'due_date' => 'date:Y-m-d',
+        'started_at' => 'date:Y-m-d',
         'estimate' => 'integer',
         'is_backlog' => 'boolean',
         'backlog_position' => 'integer',
@@ -35,7 +35,7 @@ class Task extends Model
         'github_issue_number' => 'integer',
         'github_pr_number' => 'integer',
         'planned_minutes' => 'integer',
-        'original_due_date' => 'date',
+        'original_due_date' => 'date:Y-m-d',
         'completed_at' => 'datetime',
     ];
 

@@ -231,4 +231,14 @@ class TaskLifecycleTest extends TestCase
             'status' => 'completed',
         ])->assertOk()->assertJsonPath('retrospective', "Went well: lists\nSlipped: sets");
     }
+
+    public function test_date_only_fields_serialize_without_a_time(): void
+    {
+        // A UTC-midnight timestamp displays as the previous day west of UTC.
+        $task = $this->newTask(['due_date' => '2030-01-05']);
+
+        $this->getJson($this->url("/{$task->id}"))->assertOk()
+            ->assertJsonPath('due_date', '2030-01-05')
+            ->assertJsonPath('original_due_date', '2030-01-05');
+    }
 }
