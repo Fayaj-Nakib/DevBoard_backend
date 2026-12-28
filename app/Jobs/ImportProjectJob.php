@@ -4,19 +4,19 @@ namespace App\Jobs;
 
 use App\Events\NotificationCreated;
 use App\Models\ImportJob;
-use App\Models\Milestone;
 use App\Models\Notification;
-use App\Models\ProjectStatus;
-use App\Models\Sprint;
 use App\Models\Task;
+use App\Services\Import\ImportBlockedException;
+use App\Services\Import\ImportValidationException;
+use App\Services\Import\PlanImporter;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 class ImportProjectJob implements ShouldQueue
 {
@@ -32,7 +32,7 @@ class ImportProjectJob implements ShouldQueue
         public string $format,
     ) {}
 
-    public function handle(): void
+    public function handle(PlanImporter $importer): void
     {
         /** @var ImportJob $importJob */
         $importJob = ImportJob::findOrFail($this->importJobId);
@@ -40,115 +40,48 @@ class ImportProjectJob implements ShouldQueue
 
         try {
             $content = Storage::get($this->filePath);
-            $tasksCreated = match ($this->format) {
-                'json' => $this->importJson($importJob, $content),
-                'csv' => $this->importCsv($importJob, $content),
-            };
+            $report = null;
 
-            Storage::delete($this->filePath);
+            if ($this->format === 'json') {
+                $plan = $importer->parse((string) $content);
+                $report = $importer->apply($importJob->project, $plan, $importJob->user);
+                $tasksCreated = $report['applied']['tasks_created'];
+            } else {
+                $tasksCreated = $this->importCsv($importJob, (string) $content);
+            }
 
             $importJob->update([
                 'status' => 'completed',
                 'tasks_created' => $tasksCreated,
+                'report' => $report,
             ]);
-
-            $this->notifyUser($importJob, $tasksCreated);
-        } catch (\Throwable $e) {
-            Storage::delete($this->filePath);
+        } catch (ImportValidationException|ImportBlockedException $e) {
             $importJob->update([
                 'status' => 'failed',
                 'error_message' => $e->getMessage(),
+                'report' => $e instanceof ImportBlockedException ? $e->report : ['errors' => $e->errors],
             ]);
+
+            return;
+        } catch (\Throwable $e) {
+            // Don't surface raw SQL to the client; the transaction already rolled back.
+            Log::error('Project import failed', ['import_job_id' => $importJob->id, 'exception' => $e]);
+            $importJob->update([
+                'status' => 'failed',
+                'error_message' => 'Import failed unexpectedly. No changes were saved.',
+            ]);
+
+            return;
+        } finally {
+            Storage::delete($this->filePath);
         }
-    }
 
-    private function importJson(ImportJob $importJob, string $content): int
-    {
-        $data = json_decode($content, true);
-        $project = $importJob->project;
-        $userId = $importJob->user_id;
-
-        return DB::transaction(function () use ($data, $project, $userId) {
-            $statusMap = [];
-            $milestoneMap = [];
-            $sprintMap = [];
-            $tasksCreated = 0;
-
-            // Import statuses — match by name or create new
-            foreach ($data['statuses'] ?? [] as $s) {
-                $existing = $project->statuses()->where('name', $s['name'])->first();
-                if ($existing) {
-                    $statusMap[$s['id']] = $existing->id;
-                } else {
-                    $new = ProjectStatus::create([
-                        'project_id' => $project->id,
-                        'name' => $s['name'],
-                        'color' => $s['color'] ?? '#9CA3AF',
-                        'position' => $s['position'] ?? 99,
-                        'is_default' => false,
-                        'is_done' => $s['is_done'] ?? false,
-                        'slug' => $s['slug'] ?? Str::slug($s['name']),
-                    ]);
-                    $statusMap[$s['id']] = $new->id;
-                }
-            }
-
-            // Import milestones
-            foreach ($data['milestones'] ?? [] as $m) {
-                $new = Milestone::create([
-                    'project_id' => $project->id,
-                    'name' => $m['name'],
-                    'description' => $m['description'] ?? null,
-                    'due_date' => $m['due_date'] ?? null,
-                    'status' => $m['status'] ?? 'open',
-                ]);
-                $milestoneMap[$m['id']] = $new->id;
-            }
-
-            // Import sprints
-            foreach ($data['sprints'] ?? [] as $s) {
-                $new = Sprint::create([
-                    'project_id' => $project->id,
-                    'name' => $s['name'],
-                    'goal' => $s['goal'] ?? null,
-                    'start_date' => $s['start_date'] ?? null,
-                    'end_date' => $s['end_date'] ?? null,
-                    'status' => $s['status'] ?? 'planned',
-                ]);
-                $sprintMap[$s['id']] = $new->id;
-            }
-
-            // Import tasks (flat — no parent re-mapping to keep it simple)
-            $defaultStatus = $project->statuses()->where('is_default', true)->first()
-                ?? $project->statuses()->first();
-
-            foreach ($data['tasks'] ?? [] as $t) {
-                Task::create([
-                    'project_id' => $project->id,
-                    'created_by' => $userId,
-                    'title' => $t['title'],
-                    'description' => $t['description'] ?? null,
-                    'status' => $t['status'] ?? 'todo',
-                    'priority' => $t['priority'] ?? 'medium',
-                    'position' => $t['position'] ?? 0,
-                    'due_date' => $t['due_date'] ?? null,
-                    'started_at' => $t['started_at'] ?? null,
-                    'estimate' => $t['estimate'] ?? null,
-                    'project_status_id' => isset($t['project_status_id']) && isset($statusMap[$t['project_status_id']])
-                        ? $statusMap[$t['project_status_id']]
-                        : $defaultStatus?->id,
-                    'milestone_id' => isset($t['milestone_id']) && isset($milestoneMap[$t['milestone_id']])
-                        ? $milestoneMap[$t['milestone_id']]
-                        : null,
-                    'sprint_id' => isset($t['sprint_id']) && isset($sprintMap[$t['sprint_id']])
-                        ? $sprintMap[$t['sprint_id']]
-                        : null,
-                ]);
-                $tasksCreated++;
-            }
-
-            return $tasksCreated;
-        });
+        // Notification failures must not mark a committed import as failed.
+        try {
+            $this->notifyUser($importJob, $tasksCreated);
+        } catch (\Throwable $e) {
+            Log::warning('Import notification failed', ['import_job_id' => $importJob->id, 'exception' => $e]);
+        }
     }
 
     private function importCsv(ImportJob $importJob, string $content): int
@@ -244,6 +177,7 @@ class ImportProjectJob implements ShouldQueue
                 'project_name' => $importJob->project->name,
                 'tasks_created' => $tasksCreated,
             ],
+            'created_at' => now(),
         ]);
         broadcast(new NotificationCreated($notification));
     }

@@ -10,6 +10,9 @@ class TaskStatusHistory extends Model
 {
     use HasUuid;
 
+    // The migration creates the singular table; Eloquent would guess "task_status_histories".
+    protected $table = 'task_status_history';
+
     protected $fillable = [
         'task_id', 'from_status_id', 'to_status_id', 'changed_by', 'changed_at',
     ];

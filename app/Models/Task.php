@@ -21,6 +21,7 @@ class Task extends Model
         'is_backlog', 'backlog_position',
         'recurrence_rule', 'recurrence_ends_at', 'recurrence_parent_id',
         'github_issue_number', 'github_pr_number', 'github_pr_state',
+        'external_id',
     ];
 
     protected $casts = [

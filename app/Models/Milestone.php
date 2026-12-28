@@ -9,7 +9,7 @@ class Milestone extends Model
 {
     use HasUuid;
 
-    protected $fillable = ['project_id', 'created_by', 'name', 'description', 'due_date', 'status'];
+    protected $fillable = ['project_id', 'created_by', 'name', 'description', 'due_date', 'status', 'external_id'];
 
     protected $casts = ['due_date' => 'date'];
 

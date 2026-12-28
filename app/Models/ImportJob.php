@@ -9,7 +9,9 @@ class ImportJob extends Model
 {
     use HasUuid;
 
-    protected $fillable = ['project_id', 'user_id', 'status', 'format', 'tasks_created', 'error_message'];
+    protected $fillable = ['project_id', 'user_id', 'status', 'format', 'tasks_created', 'error_message', 'report'];
+
+    protected $casts = ['report' => 'array'];
 
     public function project()
     {

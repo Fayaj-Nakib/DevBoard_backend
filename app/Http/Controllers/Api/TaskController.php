@@ -52,6 +52,10 @@ class TaskController extends Controller
             $query->where('milestone_id', $request->milestone_id);
         }
 
+        if ($request->filled('sprint_id')) {
+            $query->where('sprint_id', $request->sprint_id);
+        }
+
         if ($request->filled('due_date_from')) {
             $query->whereDate('due_date', '>=', $request->due_date_from);
         }

@@ -6,33 +6,71 @@ use App\Http\Controllers\Controller;
 use App\Jobs\ImportProjectJob;
 use App\Models\ImportJob;
 use App\Models\Project;
+use App\Models\ProjectMember;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Import\ImportValidationException;
+use App\Services\Import\PlanImporter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class ImportController extends Controller
 {
-    private function gate(Workspace $workspace): void
+    /**
+     * POST /workspaces/{workspace}/projects/{project}/import
+     *
+     * JSON imports are validated and reconciled synchronously first:
+     *  - dry_run=1 → 200 with the reconciliation report; nothing is written.
+     *  - otherwise → 422 on invalid input, 409 if the plan is ambiguous,
+     *    else the import is queued (202). Re-importing the same file is safe.
+     */
+    public function import(Request $request, Workspace $workspace, Project $project, PlanImporter $importer): JsonResponse
     {
-        /** @var User $user */
-        $user = Auth::user();
-        abort_if(! in_array($workspace->userRole($user), ['owner', 'admin', 'member']), 403);
-    }
+        $user = $this->projectRoleGate($workspace, $project, ['owner', 'admin', 'member']);
 
-    public function import(Request $request, Workspace $workspace, Project $project): JsonResponse
-    {
-        $this->gate($workspace);
-        abort_if($project->workspace_id !== $workspace->id, 404);
+        // Explicit read-only project members may not import into the project.
+        abort_if(
+            ProjectMember::where('project_id', $project->id)
+                ->where('user_id', $user->id)
+                ->where('role', 'viewer')
+                ->exists(),
+            403,
+        );
 
         $request->validate([
             'file' => 'required|file|mimes:json,csv,txt|max:10240',
             'format' => 'required|in:json,csv',
+            'dry_run' => 'sometimes|boolean',
         ]);
 
-        /** @var User $user */
-        $user = Auth::user();
+        $dryRun = $request->boolean('dry_run');
+
+        if ($request->format === 'json') {
+            try {
+                $plan = $importer->parse((string) $request->file('file')->get());
+            } catch (ImportValidationException $e) {
+                return response()->json([
+                    'message' => 'The import file is invalid. Nothing was imported.',
+                    'errors' => $e->errors,
+                ], 422);
+            }
+
+            $preview = $importer->preview($project, $plan);
+
+            if ($dryRun) {
+                return response()->json($preview);
+            }
+
+            if ($preview['blocking']) {
+                return response()->json([
+                    'message' => 'Some statuses, milestones or sprints match more than one existing record. Nothing was imported.',
+                    'report' => $preview,
+                ], 409);
+            }
+        } elseif ($dryRun) {
+            return response()->json(['message' => 'Preview is only available for JSON imports.'], 422);
+        }
 
         $path = $request->file('file')->store('imports');
 
@@ -53,7 +91,7 @@ class ImportController extends Controller
         /** @var User $user */
         $user = Auth::user();
 
-        // Only the job owner or a workspace member can poll status
+        // Only a member of the project's workspace can poll status
         $workspace = $importJob->project->workspace;
         abort_if($workspace->userRole($user) === null, 403);
 
@@ -63,6 +101,7 @@ class ImportController extends Controller
             'format' => $importJob->format,
             'tasks_created' => $importJob->tasks_created,
             'error_message' => $importJob->error_message,
+            'report' => $importJob->report,
             'created_at' => $importJob->created_at,
             'updated_at' => $importJob->updated_at,
         ]);

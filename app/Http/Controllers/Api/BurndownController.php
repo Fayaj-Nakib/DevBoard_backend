@@ -42,7 +42,9 @@ class BurndownController extends Controller
         $start = $sprint->start_date->copy()->startOfDay();
         $end = $sprint->end_date->copy()->endOfDay();
         $today = now()->startOfDay();
-        $plotEnd = $end->lt($today) ? $end : (Carbon::min($end, $today));
+        // Plot up to the sprint end, or up to today for a sprint still in progress.
+        // (Carbon::min() is an instance method; calling it statically threw for every current/future sprint.)
+        $plotEnd = $end->lt($today) ? $end : $today;
 
         // Get done dates per task from status history
         // Find the earliest date each task moved to a done status within the sprint range
