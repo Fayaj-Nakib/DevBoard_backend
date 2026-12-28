@@ -92,7 +92,7 @@ class StatsController extends Controller
 
         $days = max(1, (int) ($request->query('days', 30)));
         $today = now()->toDateString();
-        $projectIds = $workspace->projects()->pluck('id');
+        $projectIds = $this->accessibleProjectIds($workspace, $request->user());
         $base = DB::table('tasks')->whereIn('project_id', $projectIds)->whereNull('parent_id');
 
         $total = (int) $base->clone()->count();

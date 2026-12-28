@@ -50,7 +50,8 @@ return [
     |
     */
 
-    'expiration' => null,
+    // Minutes until a personal access token expires (default 30 days). Set to empty for no expiry.
+    'expiration' => env('SANCTUM_EXPIRATION', 43200) ?: null,
 
     /*
     |--------------------------------------------------------------------------

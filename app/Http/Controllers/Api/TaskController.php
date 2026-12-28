@@ -546,9 +546,9 @@ class TaskController extends Controller
      */
     public function workspaceIndex(Request $request, Workspace $workspace): JsonResponse
     {
-        $this->wsGate($workspace);
+        $user = $this->wsGate($workspace);
 
-        $query = Task::whereHas('project', fn ($q) => $q->where('workspace_id', $workspace->id))
+        $query = Task::whereIn('project_id', $this->accessibleProjectIds($workspace, $user))
             ->whereNull('parent_id')
             ->with(['project:id,name', 'assignees:id,name']);
 

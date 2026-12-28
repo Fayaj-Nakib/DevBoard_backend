@@ -16,3 +16,4 @@ Schedule::command('automations:check-due-dates')->dailyAt('08:00');
 
 // Hourly: send digest emails to users whose preferred hour matches
 Schedule::command('digest:send')->hourly();
+Schedule::command('sanctum:prune-expired --hours=24')->daily();

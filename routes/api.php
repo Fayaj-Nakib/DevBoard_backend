@@ -38,14 +38,14 @@ use Illuminate\Support\Facades\Route;
 Route::post('webhooks/github/{workspace}', [GitHubController::class, 'webhook']);
 
 // Public
-Route::prefix('auth')->group(function () {
+Route::prefix('auth')->middleware('throttle:auth')->group(function () {
     Route::post('/register', [AuthController::class, 'register']);
     Route::post('/login', [AuthController::class, 'login']);
     Route::post('/two-factor-challenge', [AuthController::class, 'twoFactorChallenge']);
 });
 
 // Protected
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
 
     // Auth
     Route::post('/auth/logout', [AuthController::class, 'logout']);

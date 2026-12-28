@@ -7,6 +7,7 @@ use App\Models\ProjectMember;
 use App\Models\Task;
 use App\Models\User;
 use App\Models\Workspace;
+use Illuminate\Support\Collection;
 
 abstract class Controller
 {
@@ -56,6 +57,22 @@ abstract class Controller
         abort_if($project->workspace_id !== $workspace->id, 404);
 
         return $this->wsGate($workspace, $roles);
+    }
+
+    /**
+     * IDs of the workspace's projects this user may see. Guests only see projects
+     * they were explicitly added to; every other workspace role sees all projects.
+     *
+     * @return Collection<int, string>
+     */
+    protected function accessibleProjectIds(Workspace $workspace, User $user): Collection
+    {
+        $query = $workspace->projects();
+        if ($workspace->userRole($user) === 'guest') {
+            $query->whereIn('id', ProjectMember::where('user_id', $user->id)->select('project_id'));
+        }
+
+        return $query->pluck('id');
     }
 
     /**
