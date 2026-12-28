@@ -25,14 +25,14 @@ Browser ──HTTPS──► Vercel (Next.js frontend)
 | DNS | Spaceship (registrar + DNS, `launch1/2.spaceship.net`) | zone `fayajnakib.com` | — | Owner's Spaceship account |
 | Code / CI | GitHub, GitHub Actions | `Fayaj-Nakib/DevBoard_backend`, `Fayaj-Nakib/DevBoard_Frontend` (public) | — | GitHub `Fayaj-Nakib` |
 
-**Legacy (do not use):** Render service `DevBoard_backend` (`srv-d7fbh74vikkc73ato7s0`,
-https://devboard-backend-50cx.onrender.com) in the same Render workspace, connected to the
-previous Neon database (not reachable). No frontend uses it. Retire it in two steps:
-
-1. Render → `DevBoard_backend` → Settings → Build & Deploy → **Auto-Deploy: Off**, so merges
-   to `main` no longer rebuild it.
-2. Same page, bottom → **Suspend Web Service**. It stops serving and stops using free
-   instance hours, and can be resumed. Delete it later, once you are sure nothing is needed from it.
+**Legacy (inaccessible, do not use):** Render service `DevBoard_backend`, ID
+`srv-d7fbh74vikkc73ato7s0`, formerly https://devboard-backend-50cx.onrender.com.
+- On 2026-12-28 the Render API listed it under owner `tea-d49p71u3jp1c73e6d5h0` ("My Workspace").
+- It is not shown in the owner's Render dashboard, so it cannot be managed from there.
+- On 2026-12-29 its URL stopped responding (requests time out).
+- No frontend uses it. It was connected to the previous Neon database, which is also inaccessible.
+- It is deliberately left untouched. If it ever reappears in a dashboard: set Auto-Deploy to Off, then Suspend.
+  Never suspend or change `devboard-api`, `basha-ledger-synthetic` or `doctor-tracker-api` as part of this.
 
 Other services in the same Render workspace (`basha-ledger-synthetic`, `doctor-tracker-api`)
 share the free-tier instance hours.
@@ -158,6 +158,6 @@ Never point `DB_URL` at a pooled (`-pooler`) endpoint for migrations. The servic
 3. **No password reset.** Mail is `log`, and there is no forgot-password flow. Losing the password requires direct database access.
 4. **Open registration.** Anyone can create an account. Tenant isolation is enforced and tested, but there is no invite-only mode, email verification or CAPTCHA.
 5. **Orphaned attachments.** Attachments are polymorphic (no FK). Deleting a task, project or workspace leaves attachment rows and files behind. Do not run a global cleanup in production; fix in code first.
-6. **Legacy Render service:** retire it as described above.
+6. **Legacy Render service:** inaccessible. If it is still running, it auto-deploys from `main`, which is harmless because it has its own database.
 7. **Single region, no monitoring.** Consider a free uptime monitor on `/up` and Render notifications for failed deploys.
 8. **Cold starts.** The first request after idle can exceed frontend timeouts. The app recovers on retry.
