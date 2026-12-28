@@ -17,6 +17,7 @@ class AuthTest extends TestCase
             'email' => 'alice@example.com',
             'password' => 'password123',
             'password_confirmation' => 'password123',
+            'terms' => true,
         ]);
 
         $response->assertStatus(201)

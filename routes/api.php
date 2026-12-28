@@ -11,12 +11,14 @@ use App\Http\Controllers\Api\CalendarController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\CustomFieldController;
 use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\EmailVerificationController;
 use App\Http\Controllers\Api\ExportController;
 use App\Http\Controllers\Api\GitHubController;
 use App\Http\Controllers\Api\ImportController;
 use App\Http\Controllers\Api\LabelController;
 use App\Http\Controllers\Api\MilestoneController;
 use App\Http\Controllers\Api\NotificationController;
+use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectMemberController;
 use App\Http\Controllers\Api\ProjectStatusController;
@@ -39,11 +41,18 @@ use Illuminate\Support\Facades\Route;
 Route::post('webhooks/github/{workspace}', [GitHubController::class, 'webhook']);
 
 // Public
+Route::get('/auth/config', [AuthController::class, 'config']);
 Route::prefix('auth')->middleware('throttle:auth')->group(function () {
-    Route::post('/register', [AuthController::class, 'register']);
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
     Route::post('/login', [AuthController::class, 'login']);
     Route::post('/two-factor-challenge', [AuthController::class, 'twoFactorChallenge']);
 });
+Route::prefix('auth')->middleware('throttle:password-reset')->group(function () {
+    Route::post('/forgot-password', [PasswordResetController::class, 'forgot']);
+    Route::post('/reset-password', [PasswordResetController::class, 'reset']);
+});
+Route::get('/auth/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])
+    ->middleware('throttle:verification')->name('verification.verify');
 
 // Protected
 Route::middleware(['auth:sanctum', 'throttle:api', 'project.role'])->group(function () {
@@ -51,13 +60,16 @@ Route::middleware(['auth:sanctum', 'throttle:api', 'project.role'])->group(funct
     // Auth
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::get('/auth/me', [AuthController::class, 'me']);
+    Route::post('/auth/email/verification-notification', [EmailVerificationController::class, 'resend'])->middleware('throttle:verification');
     Route::patch('/auth/me', [AuthController::class, 'updateMe']);
     Route::put('/auth/password', [AuthController::class, 'updatePassword'])->middleware('throttle:auth');
     Route::post('/auth/logout-others', [AuthController::class, 'logoutOthers']);
 
     // Workspaces
-    Route::apiResource('workspaces', WorkspaceController::class);
-    Route::post('workspaces/{workspace}/members', [WorkspaceController::class, 'addMember']);
+    // Creating workspaces, adding people and importing need a verified email.
+    Route::post('workspaces', [WorkspaceController::class, 'store'])->middleware('verified');
+    Route::apiResource('workspaces', WorkspaceController::class)->except('store');
+    Route::post('workspaces/{workspace}/members', [WorkspaceController::class, 'addMember'])->middleware('verified');
     Route::delete('workspaces/{workspace}/members/{user}', [WorkspaceController::class, 'removeMember']);
     Route::get('workspaces/{workspace}/members', [WorkspaceController::class, 'listMembers']);
     Route::patch('workspaces/{workspace}/security', [WorkspaceController::class, 'updateSecurity']);
@@ -217,7 +229,7 @@ Route::middleware(['auth:sanctum', 'throttle:api', 'project.role'])->group(funct
 
     // Export / Import
     Route::get('workspaces/{workspace}/projects/{project}/export', [ExportController::class, 'export']);
-    Route::post('workspaces/{workspace}/projects/{project}/import', [ImportController::class, 'import']);
+    Route::post('workspaces/{workspace}/projects/{project}/import', [ImportController::class, 'import'])->middleware('verified');
     Route::get('import-jobs/{importJob}', [ImportController::class, 'status']);
 
     // GitHub integration

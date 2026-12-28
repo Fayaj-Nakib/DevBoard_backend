@@ -47,13 +47,22 @@ services:
       - key: SESSION_DRIVER
         value: file
 
-      # ── Mail ─────────────────────────────────────────────────────
-      # "log" until SMTP credentials exist: assignment/digest mails are written to
-      # the log instead of failing the request. Switch to smtp + MAIL_* to send.
+      # ── Mail (Brevo HTTPS API; Render's free plan blocks SMTP) ──
+      # Verification and reset links are never sent through "log" in production.
       - key: MAIL_MAILER
-        value: log
+        value: brevo
+      - key: BREVO_API_KEY
+        sync: false                  # secret: Brevo → SMTP & API → API keys
+      - key: MAIL_FROM_ADDRESS
+        value: no-reply@fayajnakib.com   # must be on a domain authenticated in Brevo
       - key: MAIL_FROM_NAME
         value: DevBoard
+
+      # ── Accounts ───────────────────────────────────────────────
+      - key: APP_FRONTEND_URL
+        value: https://devboard.fayajnakib.com
+      - key: REGISTRATION_MODE
+        value: open
 
       # ── CORS ───────────────────────────────────────────────────
       - key: FRONTEND_URL

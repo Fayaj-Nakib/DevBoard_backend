@@ -11,21 +11,43 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use PragmaRX\Google2FA\Google2FA;
 
 class AuthController extends Controller
 {
+    /** Public settings the sign-in pages need. */
+    public function config(): JsonResponse
+    {
+        return response()->json(['registration' => config('devboard.registration')]);
+    }
+
     public function register(RegisterRequest $request): JsonResponse
     {
+        if (config('devboard.registration') !== 'open') {
+            return response()->json(['message' => 'Registration is currently closed.'], 403);
+        }
+
+        // A form completed faster than a person can type is a script.
+        if ($request->filled('form_elapsed_ms') && (int) $request->form_elapsed_ms < 1500) {
+            return response()->json(['message' => 'Registration failed. Please try again.'], 422);
+        }
+
         $user = User::create([
             'name' => $request->name,
-            'email' => $request->email,
+            'email' => trim($request->email),
             'password' => Hash::make($request->password),
         ]);
 
+        // The account works at once; creating workspaces and importing wait for verification.
+        $sent = EmailVerificationController::sendLink($user);
         $token = $user->createToken('api-token')->plainTextToken;
 
-        return response()->json(['user' => $user, 'token' => $token], 201);
+        return response()->json([
+            'user' => $user->fresh()->append('two_factor_enabled'),
+            'token' => $token,
+            'verification_email_sent' => $sent,
+        ], 201);
     }
 
     public function login(LoginRequest $request): JsonResponse
@@ -95,7 +117,7 @@ class AuthController extends Controller
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json($request->user());
+        return response()->json($request->user()->append('two_factor_enabled'));
     }
 
     /**
@@ -113,6 +135,12 @@ class AuthController extends Controller
         $user = $request->user();
         $user->forceFill(['password' => Hash::make($request->password)])->save();
         $revoked = $this->revokeOtherTokens($request);
+
+        try {
+            $user->sendPasswordChangedNotification();
+        } catch (\Throwable $e) {
+            Log::warning('Password changed email failed', ['user_id' => $user->id, 'error' => $e::class.': '.$e->getMessage()]);
+        }
 
         return response()->json(['message' => 'Password updated.', 'revoked_tokens' => $revoked]);
     }
