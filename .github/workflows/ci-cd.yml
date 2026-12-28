@@ -17,7 +17,7 @@ jobs:
         env:
           POSTGRES_DB: devboard_test
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: 12345          # must match DB_PASSWORD in phpunit.xml
+          POSTGRES_PASSWORD: 12345          # throwaway CI-only password; passed to the tests below
         ports:
           - 5432:5432
         options: >-
@@ -55,6 +55,8 @@ jobs:
 
       - name: Run PHPUnit (PostgreSQL)
         run: php artisan test
+        env:
+          DB_PASSWORD: 12345                # throwaway CI service password (see services.postgres)
 
   lint:
     name: Code Style (Pint)
