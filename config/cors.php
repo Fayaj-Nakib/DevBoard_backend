@@ -11,9 +11,9 @@ return [
     'allowed_methods' => ['*'],
 
     /*
-     * Set FRONTEND_URL in your production environment to the exact Vercel URL,
-     * e.g. https://devboard.vercel.app
-     * Multiple origins can be separated by commas.
+     * Set FRONTEND_URL to the exact frontend origin(s), comma-separated, e.g.
+     * https://devboard.fayajnakib.com,https://dev-board-frontend.vercel.app
+     * (keep the old origin listed while users move to a new domain).
      */
     'allowed_origins' => array_filter(
         array_map(
