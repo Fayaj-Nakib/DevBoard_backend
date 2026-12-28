@@ -52,6 +52,8 @@ Route::middleware(['auth:sanctum', 'throttle:api', 'project.role'])->group(funct
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::get('/auth/me', [AuthController::class, 'me']);
     Route::patch('/auth/me', [AuthController::class, 'updateMe']);
+    Route::put('/auth/password', [AuthController::class, 'updatePassword'])->middleware('throttle:auth');
+    Route::post('/auth/logout-others', [AuthController::class, 'logoutOthers']);
 
     // Workspaces
     Route::apiResource('workspaces', WorkspaceController::class);

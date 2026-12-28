@@ -98,6 +98,40 @@ class AuthController extends Controller
         return response()->json($request->user());
     }
 
+    /**
+     * Change the password. Every other token for this user is revoked, so any
+     * session or script that used the old credentials stops working at once.
+     */
+    public function updatePassword(Request $request): JsonResponse
+    {
+        $request->validate([
+            'current_password' => ['required', 'string', 'current_password:sanctum'],
+            'password' => ['required', 'string', 'min:8', 'confirmed', 'different:current_password'],
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+        $user->forceFill(['password' => Hash::make($request->password)])->save();
+        $revoked = $this->revokeOtherTokens($request);
+
+        return response()->json(['message' => 'Password updated.', 'revoked_tokens' => $revoked]);
+    }
+
+    /** Sign out every other session/device (all tokens except the one making this request). */
+    public function logoutOthers(Request $request): JsonResponse
+    {
+        return response()->json(['revoked_tokens' => $this->revokeOtherTokens($request)]);
+    }
+
+    private function revokeOtherTokens(Request $request): int
+    {
+        $current = $request->user()->currentAccessToken();
+
+        return $request->user()->tokens()
+            ->when($current && $current->getKey(), fn ($q) => $q->whereKeyNot($current->getKey()))
+            ->delete();
+    }
+
     public function updateMe(Request $request): JsonResponse
     {
         $request->validate([
