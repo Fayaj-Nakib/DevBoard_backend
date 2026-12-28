@@ -2,6 +2,7 @@
 
 namespace App\Services\Import;
 
+use App\Models\Label;
 use App\Models\Milestone;
 use App\Models\Project;
 use App\Models\ProjectStatus;
@@ -43,6 +44,8 @@ class PlanImporter
     private const TASK_STATUS_SLUGS = ['todo', 'in_progress', 'in_review', 'done'];
 
     private const PRIORITIES = ['low', 'medium', 'high'];
+
+    private const LABEL_COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#14B8A6', '#F97316', '#6366F1', '#84CC16'];
 
     private const SPRINT_STATUS = [
         'planning' => 'planning', 'planned' => 'planning',
@@ -176,6 +179,7 @@ class PlanImporter
                 'started_at' => $this->date($t, 'started_at', $p),
                 'estimate' => $this->int($t, 'estimate', $p, 0, 32767),
                 'planned_minutes' => $this->plannedMinutes($t, $p),
+                'labels' => $this->labels($t, $p),
                 'status_ref' => $this->reference($t, 'project_status_id', $p, $refs['status']),
                 'milestone_ref' => $this->reference($t, 'milestone_id', $p, $refs['milestone']),
                 'sprint_ref' => $this->reference($t, 'sprint_id', $p, $refs['sprint']),
@@ -316,6 +320,8 @@ class PlanImporter
         $defaultStatus = $existingStatuses->firstWhere('is_default', true) ?? $existingStatuses->sortBy('position')->first();
         $counts = ['create' => 0, 'match' => 0, 'conflict' => 0, 'ambiguous' => 0];
         $rows = [];
+        $rowLabels = [];
+        $previewLabels = [];
         $now = Carbon::now();
         $nextTaskPosition = (int) $project->tasks()->max('position');
 
@@ -376,6 +382,8 @@ class PlanImporter
 
             $counts['create']++;
             if (! $apply) {
+                $previewLabels[] = $t['labels'];
+
                 continue;
             }
 
@@ -402,6 +410,7 @@ class PlanImporter
                 ? $slug
                 : (($meta['is_done'] ?? false) ? 'done' : 'todo');
 
+            $rowLabels[count($rows)] = $t['labels'];
             $rows[] = [
                 'id' => (string) Str::uuid(),
                 'project_id' => $project->id,
@@ -427,8 +436,50 @@ class PlanImporter
             ];
         }
 
+        // ── Labels (workspace-wide, matched by name; only attached to tasks created now) ──
+        $labelNames = [];
+        foreach ([...$rowLabels, ...$previewLabels] as $names) {
+            foreach ($names as $name) {
+                $labelNames[$this->norm($name)] ??= $name;
+            }
+        }
+        $existingLabels = $labelNames
+            ? Label::where('workspace_id', $project->workspace_id)->get(['id', 'name'])->groupBy(fn ($l) => $this->norm($l->name))
+            : collect();
+        $labelIds = [];
+        $labelCounts = ['create' => 0, 'match' => 0];
+        foreach ($labelNames as $norm => $name) {
+            if ($found = $existingLabels->get($norm)?->first()) {
+                $labelIds[$norm] = $found->id;
+                $labelCounts['match']++;
+            } else {
+                $labelCounts['create']++;
+                if ($apply) {
+                    $labelIds[$norm] = Label::create([
+                        'workspace_id' => $project->workspace_id,
+                        'created_by' => $user->id,
+                        'name' => $name,
+                        'color' => self::LABEL_COLORS[($labelCounts['create'] - 1) % count(self::LABEL_COLORS)],
+                    ])->id;
+                }
+            }
+        }
+        $report['summary']['labels'] = $labelCounts;
+
         foreach (array_chunk($rows, 200) as $chunk) {
             DB::table('tasks')->insert($chunk);
+        }
+
+        if ($apply && $labelIds) {
+            $pivot = [];
+            foreach ($rows as $i => $row) {
+                foreach ($rowLabels[$i] ?? [] as $name) {
+                    $pivot[$row['id'].'|'.$labelIds[$this->norm($name)]] = ['task_id' => $row['id'], 'label_id' => $labelIds[$this->norm($name)]];
+                }
+            }
+            foreach (array_chunk(array_values($pivot), 500) as $chunk) {
+                DB::table('label_task')->insert($chunk);
+            }
         }
 
         $report['summary']['tasks'] = $counts;
@@ -439,6 +490,7 @@ class PlanImporter
                 'milestones_created' => $report['summary']['milestones']['create'],
                 'sprints_created' => $report['summary']['sprints']['create'],
                 'tasks_created' => count($rows),
+                'labels_created' => $labelCounts['create'],
                 'records_linked' => array_sum($report['linked']),
             ];
         }
@@ -654,6 +706,30 @@ class PlanImporter
         }
 
         return null;
+    }
+
+    /** Optional list of label names (e.g. career categories). */
+    private function labels(array $o, string $path): array
+    {
+        if (! array_key_exists('labels', $o) || $o['labels'] === null) {
+            return [];
+        }
+        if (! is_array($o['labels']) || ! array_is_list($o['labels']) || count($o['labels']) > 10) {
+            $this->errors[] = "{$path}.labels: must be a list of at most 10 names";
+
+            return [];
+        }
+        $out = [];
+        foreach ($o['labels'] as $j => $name) {
+            if (! is_string($name) || trim($name) === '' || mb_strlen(trim($name)) > 50) {
+                $this->errors[] = "{$path}.labels[{$j}]: must be a non-empty name of at most 50 characters";
+
+                continue;
+            }
+            $out[$this->norm($name)] = trim($name);
+        }
+
+        return array_values($out);
     }
 
     private function date(array $o, string $field, string $path): ?string

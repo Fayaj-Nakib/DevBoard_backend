@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\ImportJob;
+use App\Models\Label;
 use App\Models\Milestone;
 use App\Models\Project;
 use App\Models\ProjectMember;
@@ -16,6 +17,7 @@ use App\Services\Import\PlanImporter;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -462,6 +464,38 @@ class PlanImportTest extends TestCase
     {
         $plan = $this->plan();
         $plan['tasks'][0]['planned_minutes'] = 5000;
+
+        $this->upload($plan, dryRun: true)->assertStatus(422);
+    }
+
+    public function test_labels_are_matched_or_created_and_attached_to_new_tasks_only(): void
+    {
+        Label::create(['workspace_id' => $this->workspace->id, 'created_by' => $this->owner->id, 'name' => 'study', 'color' => '#000000']);
+        $plan = $this->plan();
+        foreach ($plan['tasks'] as $i => $t) {
+            $plan['tasks'][$i]['labels'] = [str_contains($t['title'], 'Errands') ? 'Errands' : 'Study'];
+        }
+
+        $this->upload($plan, dryRun: true)->assertOk()
+            ->assertJsonPath('summary.labels.match', 1)     // "Study" matches existing "study"
+            ->assertJsonPath('summary.labels.create', 1);   // "Errands"
+        $this->assertSame(1, Label::count());
+
+        $this->upload($plan)->assertStatus(202);
+        $this->assertSame(2, Label::where('workspace_id', $this->workspace->id)->count());
+        $study = Label::where('name', 'study')->firstOrFail();
+        $this->assertSame(4, $study->tasks()->count());
+
+        // Re-import: nothing duplicated, no new labels, no duplicate attachments.
+        $this->upload($plan)->assertStatus(202);
+        $this->assertSame(2, Label::where('workspace_id', $this->workspace->id)->count());
+        $this->assertSame(5, DB::table('label_task')->count());
+    }
+
+    public function test_invalid_labels_are_rejected(): void
+    {
+        $plan = $this->plan();
+        $plan['tasks'][0]['labels'] = 'Study';
 
         $this->upload($plan, dryRun: true)->assertStatus(422);
     }
