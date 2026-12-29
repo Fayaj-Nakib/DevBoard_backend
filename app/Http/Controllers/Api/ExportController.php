@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Support\CsvGuard;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
@@ -75,7 +76,7 @@ class ExportController extends Controller
             // Build CSV headers
             $stdHeaders = ['id', 'title', 'description', 'status', 'priority', 'due_date', 'started_at', 'estimate', 'planned_minutes', 'completed_at', 'assignees', 'labels', 'milestone', 'sprint', 'total_logged_minutes'];
             $customHeaders = $fieldDefs->pluck('name')->toArray();
-            fputcsv($out, array_merge($stdHeaders, $customHeaders));
+            fputcsv($out, CsvGuard::row(array_merge($stdHeaders, $customHeaders)));
 
             $project->tasks()
                 ->with(['assignees:id,name', 'labels:id,name', 'milestone:id,name', 'sprint:id,name', 'customFieldValues'])
@@ -102,7 +103,8 @@ class ExportController extends Controller
                     foreach ($fieldDefs->keys() as $defId) {
                         $row[] = $customValues[$defId]?->value ?? '';
                     }
-                    fputcsv($out, $row);
+                    // Task titles and field values are user text: guard against formula injection.
+                    fputcsv($out, CsvGuard::row($row));
                 });
 
             fclose($out);

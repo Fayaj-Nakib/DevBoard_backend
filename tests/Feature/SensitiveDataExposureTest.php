@@ -204,7 +204,7 @@ class SensitiveDataExposureTest extends TestCase
     {
         $urls = $this->getUrls();
         $this->assertGreaterThan(35, count($urls), 'the route walk should cover the API');
-        $this->assertCount(6, array_filter($urls, fn ($u) => str_contains($u, '/record-types')), 'the walk should reach every tracker GET route');
+        $this->assertCount(8, array_filter($urls, fn ($u) => str_contains($u, '/record-types')), 'the walk should reach every tracker GET route');
 
         $visited = 0;
         foreach (['member' => $this->member, 'owner' => $this->owner] as $viewer => $user) {

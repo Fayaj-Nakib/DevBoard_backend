@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ImportBatch;
 use App\Models\Record;
 use App\Models\RecordChange;
 use App\Models\RecordField;
@@ -12,6 +13,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Route;
 use Tests\Feature\Concerns\BuildsTrackers;
@@ -68,11 +70,15 @@ class TrackerIsolationTest extends TestCase
         $view = $this->actingAs($owner)->postJson($this->base($ws, $type, '/views'), ['name' => 'Private'])->assertCreated();
         $other = $this->addRecord($ws, $type, $owner, ['company' => "Other {$ws->name}"]);
         $link = $this->actingAs($owner)->postJson($this->base($ws, $type, "/records/{$record['id']}/links"), ['target_record_id' => $other['id']])->assertCreated();
+        $import = $this->actingAs($owner)->post($this->base($ws, $type, '/imports'), [
+            'file' => UploadedFile::fake()->createWithContent('jobs.csv', "Company,Role\nImported {$ws->name},Analyst\n"),
+        ], ['Accept' => 'application/json'])->assertCreated();
 
         return [
             'workspace' => $ws->id, 'recordType' => $type->id, 'record' => $record['id'],
             'recordField' => $type->fields->firstWhere('key', 'role')->id, 'savedView' => $view->json('id'),
             'recordLink' => $link->json('id'),
+            'importBatch' => $import->json('id'),
         ];
     }
 
@@ -110,6 +116,7 @@ class TrackerIsolationTest extends TestCase
             'views' => SavedView::orderBy('id')->get(['id', 'name', 'is_shared'])->toArray(),
             'changes' => RecordChange::count(),
             'links' => RecordLink::orderBy('id')->get(['id', 'record_id', 'target_record_id', 'task_id'])->toArray(),
+            'imports' => ImportBatch::orderBy('id')->get(['id', 'undone_at', 'created_count'])->toArray(),
         ];
     }
 

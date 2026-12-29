@@ -20,12 +20,12 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  */
 class RecordWriter
 {
-    public function create(RecordType $type, array $input, User $user, ?string $externalId = null, string $source = 'web'): Record
+    public function create(RecordType $type, array $input, User $user, ?string $externalId = null, string $source = 'web', ?string $importBatchId = null): Record
     {
         $values = $this->derive($type, [], $this->normalise($type, $input, [], creating: true));
         $this->assertExternalIdFree($type, $externalId);
 
-        return DB::transaction(function () use ($type, $values, $user, $externalId, $source) {
+        return DB::transaction(function () use ($type, $values, $user, $externalId, $source, $importBatchId) {
             $record = Record::create([
                 'workspace_id' => $type->workspace_id,
                 'record_type_id' => $type->id,
@@ -33,6 +33,7 @@ class RecordWriter
                 'values' => (object) $values,
                 'external_id' => $externalId,
                 'dedup_key' => Dedup::key($type, $values),
+                'import_batch_id' => $importBatchId,
                 'created_by' => $user->id,
                 'updated_by' => $user->id,
             ]);
@@ -160,6 +161,15 @@ class RecordWriter
         return $values;
     }
 
+    /**
+     * The values a create (no $current) or an update would store, without writing anything:
+     * used by the import preview. Throws ValidationException like create/update.
+     */
+    public function valuesFor(RecordType $type, array $input, ?array $current): array
+    {
+        return $this->derive($type, $current ?? [], $this->normalise($type, $input, $current ?? [], creating: $current === null));
+    }
+
     /** Values a template fills in by itself (e.g. Applied on, when Stage first becomes Applied). */
     private function derive(RecordType $type, array $before, array $after): array
     {
@@ -181,12 +191,29 @@ class RecordWriter
         foreach (array_unique([...array_keys($before), ...array_keys($after)]) as $key) {
             $from = $before[$key] ?? null;
             $to = $after[$key] ?? null;
-            if ($from !== $to) {
+            if (self::canonical($from) !== self::canonical($to)) {
                 $changes[$key] = ['from' => $from, 'to' => $to];
             }
         }
 
         return $changes;
+    }
+
+    /**
+     * Postgres jsonb stores object keys in its own order, so {min, max} read back as {max, min}.
+     * Objects compare by key, lists by position (multi-select ids are kept in option order).
+     */
+    private static function canonical(mixed $v): mixed
+    {
+        if (! is_array($v)) {
+            return $v;
+        }
+        $v = array_map(self::canonical(...), $v);
+        if (! array_is_list($v)) {
+            ksort($v);
+        }
+
+        return $v;
     }
 
     public function log(Record $record, ?User $user, string $action, string $source, array $changes): void
