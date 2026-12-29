@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Record;
 use App\Models\RecordChange;
 use App\Models\RecordField;
+use App\Models\RecordLink;
 use App\Models\RecordType;
 use App\Models\SavedView;
 use App\Models\User;
@@ -65,10 +66,13 @@ class TrackerIsolationTest extends TestCase
         $this->app['auth']->forgetGuards();
         $record = $this->addRecord($ws, $type, $owner, ['company' => "Secret {$ws->name}", 'stage' => 'opt_offer']);
         $view = $this->actingAs($owner)->postJson($this->base($ws, $type, '/views'), ['name' => 'Private'])->assertCreated();
+        $other = $this->addRecord($ws, $type, $owner, ['company' => "Other {$ws->name}"]);
+        $link = $this->actingAs($owner)->postJson($this->base($ws, $type, "/records/{$record['id']}/links"), ['target_record_id' => $other['id']])->assertCreated();
 
         return [
             'workspace' => $ws->id, 'recordType' => $type->id, 'record' => $record['id'],
             'recordField' => $type->fields->firstWhere('key', 'role')->id, 'savedView' => $view->json('id'),
+            'recordLink' => $link->json('id'),
         ];
     }
 
@@ -105,6 +109,7 @@ class TrackerIsolationTest extends TestCase
             'records' => Record::orderBy('id')->get(['id', 'values', 'version', 'archived_at'])->toArray(),
             'views' => SavedView::orderBy('id')->get(['id', 'name', 'is_shared'])->toArray(),
             'changes' => RecordChange::count(),
+            'links' => RecordLink::orderBy('id')->get(['id', 'record_id', 'target_record_id', 'task_id'])->toArray(),
         ];
     }
 

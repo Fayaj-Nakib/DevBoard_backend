@@ -7,6 +7,8 @@ use App\Models\Record;
 use App\Models\RecordChange;
 use App\Models\RecordType;
 use App\Models\User;
+use App\Records\Templates\Templates;
+use App\Support\LocalDate;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -20,7 +22,7 @@ class RecordWriter
 {
     public function create(RecordType $type, array $input, User $user, ?string $externalId = null, string $source = 'web'): Record
     {
-        $values = $this->normalise($type, $input, [], creating: true);
+        $values = $this->derive($type, [], $this->normalise($type, $input, [], creating: true));
         $this->assertExternalIdFree($type, $externalId);
 
         return DB::transaction(function () use ($type, $values, $user, $externalId, $source) {
@@ -55,7 +57,7 @@ class RecordWriter
         }
 
         $before = $record->values ?? [];
-        $after = $this->normalise($type, $input, $before, creating: false);
+        $after = $this->derive($type, $before, $this->normalise($type, $input, $before, creating: false));
         $changes = $this->diff($before, $after);
 
         $externalIdChanged = array_key_exists('external_id', $meta) && $meta['external_id'] !== $record->external_id;
@@ -158,10 +160,18 @@ class RecordWriter
         return $values;
     }
 
-    /** The title field's value, used for search, links and lists. */
+    /** Values a template fills in by itself (e.g. Applied on, when Stage first becomes Applied). */
+    private function derive(RecordType $type, array $before, array $after): array
+    {
+        $template = Templates::find($type->template_key);
+
+        return $template === null ? $after : $template->derive($type, $before, $after, LocalDate::todayString());
+    }
+
+    /** The row title, used for search, links and lists. */
     public function title(RecordType $type, array $values): string
     {
-        return mb_substr((string) ($values[$type->title_field_key] ?? ''), 0, 255);
+        return $type->titleFor($values);
     }
 
     /** @return array<string, array{from: mixed, to: mixed}> */

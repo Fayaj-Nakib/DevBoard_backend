@@ -138,7 +138,11 @@ Every type except `checkbox` also supports the `is_empty` and `not_empty` operat
   `_title` supports the text operators; the two dates support on, before, after and between.
 - Operators are checked against each field's type. An unknown field key, a non-sortable field or
   an operator the type doesn't support returns `422`; none of them reaches SQL.
-- Relative date operators use the server's local date.
+- Relative date operators (`within_next_days`, `within_last_days`, `past_due`) use the person's
+  local date from the `X-Local-Date` header, accepted only within a day of the UTC date.
+- `not_superset_of_field` (multi select): the value is another multi-select key whose options all
+  exist in this field. It matches rows where this field lacks some of the other field's options,
+  for example "Documents ready" not covering "Documents required".
 
 ### Saved views
 
@@ -155,13 +159,31 @@ Every type except `checkbox` also supports the `is_empty` and `not_empty` operat
   as the record query.
 - A private view is visible only to the user who created it.
 
-## Not in M3
+## Templates, links and the dashboard (M5)
 
-These are planned for later milestones; see the M3–M6 technical design.
+| Method and path | Role | Notes |
+|---|---|---|
+| `GET /workspaces/{ws}/record-templates` | member | The three templates, each with `installed` (`id`, `slug`, `archived`) or `null` |
+| `POST /workspaces/{ws}/record-templates/{key}/install` | owner, admin | Optional `currency` (default `BDT`). `201` when created; `200` with the existing tracker if it is already here, archived or not |
+| `POST /higher-education/setup` | any verified user | Creates a "Higher Education" workspace with the scholarship and university trackers and an "Application Preparation" project. Allowed once: `409` with `workspace_id` after that |
+| `POST /{type}/default-project` | member | The project "Create task" uses. Made on first use (for job applications it is "Job search"); an existing project with that name is reused |
+| `GET /{type}/records/{record}/links` | member | `{tasks: [...], records: [...]}`. A task the person cannot open comes back as `{private: true}` with no details. Row links list both directions |
+| `POST /{type}/records/{record}/links` | member | `task_id` or `target_record_id`, plus optional `relation` (`related`, `follow_up`, `prep`, `applies_with`, `document`). Another workspace's task or row returns `403`; linking a row to itself returns `422`; an existing link returns `200`. At most 100 links per row |
+| `DELETE /{type}/records/{record}/links/{link}` | member | Works from either row of a link |
+| `GET /tasks/{task}/record-links` | anyone who can open the task | Linked rows for the task modal. Guests get only `private_count` |
+| `GET /workspaces/{ws}/record-search?q=` | member | Live rows of live trackers whose title contains `q`, at most 20; `exclude` leaves one row out |
+| `GET /workspaces/{ws}/record-deadlines` | member | Dates in fields with `config.dashboard` that are overdue or due within 14 days of the local date, excluding archived rows and rows in a closed select option. At most 10 items, plus `total` |
+
+- Deleting a task, row or tracker removes only its links. Composite foreign keys keep both ends of
+  a link in the same workspace, even for writes that bypass the app.
+- `PATCH /{type}` also accepts `title_fields` (up to 3 text fields, joined as "Company · Role";
+  changing them recomputes every title) and `default_project_id`.
+- When a job application's stage changes to Applied and `applied_on` is empty, `applied_on` is set
+  to the local date.
+
+## Later
 
 | Milestone | Planned work |
 |---|---|
-| M4 | Frontend table, record drawer and field management |
-| M5 | Links between records and tasks; templates for Job Applications, Global Scholarships and University Applications; eligibility and requirements fields |
 | M6 | CSV/JSON import with batches, dedup preview and safe undo; full export |
 | Later | A scoped API and MCP access (design only) |

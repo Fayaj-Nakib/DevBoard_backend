@@ -79,9 +79,9 @@ enum FieldType: string
             self::Number => ['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'between'],
             self::Money => ['eq', 'lt', 'lte', 'gt', 'gte', 'between', 'currency_is'],
             self::MoneyRange => ['overlaps', 'min_gte', 'max_lte', 'currency_is'],
-            self::Date => ['on', 'before', 'after', 'between', 'within_next_days', 'past_due'],
+            self::Date => ['on', 'before', 'after', 'between', 'within_next_days', 'within_last_days', 'past_due'],
             self::Select => ['is', 'is_not', 'is_any_of', 'is_none_of'],
-            self::MultiSelect => ['has_any', 'has_all', 'has_none'],
+            self::MultiSelect => ['has_any', 'has_all', 'has_none', 'not_superset_of_field'],
             self::Checkbox => ['is_true', 'is_false'],
         };
 
@@ -107,6 +107,8 @@ enum FieldType: string
                 'currency' => self::currency($config['currency'] ?? null, self::DEFAULT_CURRENCY),
                 'period' => self::period($config['period'] ?? 'year'),
             ],
+            // Shown in the dashboard's "Follow-ups & deadlines" card.
+            self::Date => ! empty($config['dashboard']) ? ['dashboard' => true] : [],
             default => [],
         };
     }

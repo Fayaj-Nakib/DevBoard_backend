@@ -10,6 +10,15 @@ use Spatie\Sluggable\SlugOptions;
 
 class Workspace extends Model
 {
+    /** A new workspace owned by $user (also recorded as its owner member). */
+    public static function createOwnedBy(User $user, string $name): self
+    {
+        $workspace = self::create(['name' => $name, 'owner_id' => $user->id]);
+        WorkspaceMember::create(['workspace_id' => $workspace->id, 'user_id' => $user->id, 'role' => 'owner']);
+
+        return $workspace;
+    }
+
     use HasFactory, HasSlug, HasUuid;
 
     protected $fillable = ['name', 'slug', 'owner_id', 'require_2fa'];

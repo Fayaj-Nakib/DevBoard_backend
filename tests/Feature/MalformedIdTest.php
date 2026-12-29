@@ -22,7 +22,8 @@ class MalformedIdTest extends TestCase
     use RefreshDatabase;
 
     /** Route parameters that are not model ids. */
-    private const NOT_IDS = ['path'];
+    /** Route parameters that are not ids: a file path, and a template's slug (its own [a-z_] pattern). */
+    private const NOT_IDS = ['path', 'templateKey'];
 
     private User $me;
 
