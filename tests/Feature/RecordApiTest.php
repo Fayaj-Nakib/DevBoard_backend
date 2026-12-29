@@ -183,7 +183,10 @@ class RecordApiTest extends TestCase
         ]);
         $this->assertSame('Acme', $r['title']);
         $this->assertSame(['opt_remote', 'opt_visa'], $r['values']['tags']);
-        $this->assertSame(['min' => '60000.00', 'max' => '75000.00', 'currency' => 'EUR', 'period' => 'year'], $r['values']['salary']);
+        // JSON object key order is not meaningful (jsonb stores its own order): compare sorted, strictly.
+        $salary = $r['values']['salary'];
+        ksort($salary);
+        $this->assertSame(['currency' => 'EUR', 'max' => '75000.00', 'min' => '60000.00', 'period' => 'year'], $salary);
         $this->assertSame(['amount' => '25.00', 'currency' => 'EUR'], $r['values']['fee']);
         $this->assertSame(3, $r['values']['rounds']);
         $this->assertTrue($r['values']['remote']);
@@ -328,6 +331,41 @@ class RecordApiTest extends TestCase
     }
 
     /* ── Saved views ───────────────────────────────────────────────────── */
+
+    public function test_create_responses_carry_every_column_a_client_needs(): void
+    {
+        // A create response must match a fresh read, including database defaults such as
+        // version, which the client sends back as expected_version on its next edit.
+        $created = $this->as('member')->postJson($this->base($this->ws, $this->type, '/records'), ['values' => ['company' => 'Acme']])
+            ->assertCreated()->assertJsonPath('version', 1)->json();
+        $read = $this->getJson($this->base($this->ws, $this->type, '/records/'.$created['id']))->assertOk()->json();
+        foreach (array_diff(array_keys($read), ['changes']) as $key) {
+            $this->assertArrayHasKey($key, $created, "record create response lacks {$key}");
+            $this->assertEquals($read[$key], $created[$key], "record create response differs on {$key}");
+        }
+        $this->patchJson($this->base($this->ws, $this->type, '/records/'.$created['id']), [
+            'values' => ['role' => 'Analyst'], 'expected_version' => $created['version'],
+        ])->assertOk()->assertJsonPath('version', 2);
+
+        $copy = $this->postJson($this->base($this->ws, $this->type, '/records/'.$created['id'].'/duplicate'))
+            ->assertCreated()->assertJsonPath('version', 1)->json();
+        $this->assertArrayHasKey('archived_at', $copy);
+
+        $this->as('owner');
+        $type = $this->postJson($this->base($this->ws), ['name' => 'Scholarships'])->assertCreated()->json();
+        $typeRead = $this->getJson($this->base($this->ws).'/'.$type['id'])->assertOk()->json();
+        foreach (['id', 'name', 'slug', 'title_field_key', 'dedup_fields', 'archived_at', 'position', 'fields'] as $key) {
+            $this->assertArrayHasKey($key, $type, "tracker create response lacks {$key}");
+            $this->assertEquals($typeRead[$key], $type[$key], "tracker create response differs on {$key}");
+        }
+
+        $field = $this->postJson($this->base($this->ws).'/'.$type['id'].'/fields', ['label' => 'Deadline', 'type' => 'date'])->assertCreated()->json();
+        $fieldRead = collect($this->getJson($this->base($this->ws).'/'.$type['id'])->json('fields'))->firstWhere('id', $field['id']);
+        foreach (['id', 'key', 'label', 'type', 'config', 'required', 'position', 'archived_at'] as $key) {
+            $this->assertArrayHasKey($key, $field, "field create response lacks {$key}");
+            $this->assertEquals($fieldRead[$key], $field[$key], "field create response differs on {$key}");
+        }
+    }
 
     public function test_saved_views_private_shared_and_default(): void
     {
