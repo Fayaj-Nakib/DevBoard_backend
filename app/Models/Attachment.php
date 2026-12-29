@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\AttachmentFiles;
 use App\Traits\HasUuid;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Storage;
@@ -29,6 +30,9 @@ class Attachment extends Model
 
     public function getUrlAttribute(): string
     {
-        return Storage::url($this->stored_path);
+        // Files live on the public disk; Storage::url() would use the default (private)
+        // disk and return a relative /storage/... path, which the browser resolves against
+        // the frontend's domain instead of the API's.
+        return Storage::disk(AttachmentFiles::DISK)->url($this->stored_path);
     }
 }

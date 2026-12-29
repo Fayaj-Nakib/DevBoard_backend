@@ -93,6 +93,18 @@ class AttachmentCleanupTest extends TestCase
         $this->assertSame(0, DB::table('attachment_file_deletions')->count());
     }
 
+    public function test_attachment_urls_are_absolute_urls_on_the_api_host(): void
+    {
+        // The frontend links to `url` directly, from its own domain: a relative path
+        // would point at the frontend, not the API that serves /storage.
+        config(['filesystems.disks.public.url' => 'https://api.example.test/storage']);
+        Storage::fake('public', ['url' => 'https://api.example.test/storage']);
+        $a = $this->upload($this->task());
+
+        $url = $this->getJson("/api/tasks/{$a->attachable_id}/attachments")->assertOk()->json('0.url');
+        $this->assertSame("https://api.example.test/storage/{$a->stored_path}", $url);
+    }
+
     public function test_bulk_delete_deletes_attachments(): void
     {
         [$t1, $t2, $t3] = [$this->task(), $this->task(), $this->task()];
