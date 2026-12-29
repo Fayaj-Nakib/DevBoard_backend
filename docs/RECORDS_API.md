@@ -27,10 +27,10 @@ verified account.
 |---|---|---|
 | `record_types` | A tracker: name, slug, icon, title field, dedup fields, optional template key/version | unique (workspace, slug); unique (workspace, template_key) when the template key is set; at most 30 per workspace |
 | `record_fields` | A column: stable `key`, label, type, `config` (options, currency, period), required, position | `key` matches `^[a-z][a-z0-9_]{0,59}$`, enforced by a DB CHECK; unique (tracker, key); keys are never reused; at most 60 per tracker |
-| `records` | One row: `title` (copied from the title field), `values` JSONB keyed by field key, `external_id`, `dedup_key`, `version` | `values` must be a JSON object of at most 64 KB (DB CHECK); unique (tracker, external_id) when the external ID is set; GIN index on `values` |
-| `record_changes` | Append-only history: action, source, `{key: {from, to}}`, user, microsecond timestamp | rows are deleted when their record is deleted |
+| `records` | One row: `title` (copied from the title field), `values` JSONB keyed by field key, `external_id`, `dedup_key`, `version` | `values` must be a JSON object of at most 64 KB (DB CHECK); unique (tracker, external_id) when the external ID is set; GIN index on `values`; a composite foreign key keeps each record's workspace equal to its tracker's |
+| `record_changes` | Append-only history: action, source, `{key: {from, to}}`, user, microsecond timestamp | rows are deleted when their record is deleted; a composite foreign key keeps history in its record's workspace |
 | `saved_views` | A table view: columns, filters, sort, search, `is_shared` | at most 50 per user per tracker |
-| `saved_view_defaults` | Each user's default view per tracker | primary key (user, tracker) |
+| `saved_view_defaults` | Each user's default view per tracker | primary key (user, tracker); the view must belong to the same tracker (composite foreign key) |
 
 **Migration and data safety**
 - The migration `2026_12_31_000001_create_record_tracker_tables` only creates these six tables.

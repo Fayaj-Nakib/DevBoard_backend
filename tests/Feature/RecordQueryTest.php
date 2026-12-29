@@ -35,7 +35,7 @@ class RecordQueryTest extends TestCase
         $this->type = $this->jobTracker($this->ws, $this->me);
 
         foreach ([
-            ['company' => 'Acme', 'role' => 'Data Analyst', 'stage' => 'opt_applied', 'tags' => ['opt_remote'], 'follow_up_on' => '2030-01-09', 'salary' => ['min' => 50000, 'max' => 60000], 'fee' => 10, 'rounds' => 2, 'remote' => true, 'contact_email' => 'jane@acme.test', 'notes' => '50% equity_plan'],
+            ['company' => 'Acme', 'role' => 'Data Analyst', 'stage' => 'opt_applied', 'tags' => ['opt_remote'], 'follow_up_on' => '2030-01-09', 'salary' => ['min' => 50000, 'max' => 60000], 'fee' => 10, 'rounds' => 2, 'remote' => true, 'contact_email' => 'jane@acme.test', 'notes' => '50% equity_plan, hire! now C:\\jobs'],
             ['company' => 'Globex', 'role' => 'Engineer', 'stage' => 'opt_interview', 'tags' => ['opt_remote', 'opt_visa'], 'follow_up_on' => '2030-01-10', 'salary' => ['min' => 70000, 'currency' => 'EUR'], 'fee' => 0, 'rounds' => 4],
             ['company' => 'Initech', 'role' => 'Analyst II', 'stage' => 'opt_rejected', 'follow_up_on' => '2030-01-20', 'salary' => ['max' => 45000], 'rounds' => 1],
             ['company' => 'Umbrella', 'stage' => 'opt_saved', 'tags' => ['opt_referral']],
@@ -68,6 +68,10 @@ class RecordQueryTest extends TestCase
             'text equals ignores case' => ['role', 'equals', 'ENGINEER', ['Globex']],
             'like wildcards are literal' => ['notes', 'contains', '50%', ['Acme']],
             'underscore is literal' => ['notes', 'contains', '50_', []],
+            'escape character is literal' => ['notes', 'contains', 'hire!', ['Acme']],
+            'escape character before a wildcard' => ['notes', 'contains', '!%', []],
+            'backslash is literal' => ['notes', 'contains', 'c:\\jobs', ['Acme']],
+            'not_contains with a backslash' => ['notes', 'not_contains', '\\', ['Globex', 'Initech', 'Umbrella']],
             'email contains' => ['contact_email', 'contains', '@acme', ['Acme']],
             'is_empty' => ['role', 'is_empty', null, ['Umbrella']],
             'not_empty' => ['tags', 'not_empty', null, ['Acme', 'Globex', 'Umbrella']],
@@ -138,6 +142,11 @@ class RecordQueryTest extends TestCase
         $this->assertSame(['Acme'], $this->titles(['q' => 'jane@']));
         $this->assertSame(['Acme'], $this->titles(['q' => '%']));   // a literal %, found in "50% equity"
         $this->assertSame([], $this->titles(['q' => 'zz%']));
+        // Neither the escape character nor a backslash may break the query or act as a wildcard.
+        $this->assertSame(['Acme'], $this->titles(['q' => 'hire!']));
+        $this->assertSame(['Acme'], $this->titles(['q' => 'C:\\jobs']));
+        $this->assertSame([], $this->titles(['q' => '!_']));
+        $this->assertSame([], $this->titles(['q' => "\\'"]));
     }
 
     public function test_sorting_puts_empty_values_last_and_selects_in_workflow_order(): void

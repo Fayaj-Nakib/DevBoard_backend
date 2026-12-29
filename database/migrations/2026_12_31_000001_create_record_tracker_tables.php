@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\Schema;
  * Additive only: creates new tables and touches no existing table or row. Uses no Postgres
  * extension, so the migration cannot fail on a managed database that restricts them.
  * Foreign keys cascade downward only (type -> fields, records, views); nothing cascades into
- * tasks, projects or users.
+ * tasks, projects or users. Composite keys make the database itself refuse a record, change
+ * or default view that points across workspaces or trackers.
  */
 return new class extends Migration
 {
@@ -33,6 +34,7 @@ return new class extends Migration
             $table->timestamps();
 
             $table->unique(['workspace_id', 'slug']);
+            $table->unique(['id', 'workspace_id']); // target of the composite keys below
         });
         DB::statement('CREATE UNIQUE INDEX record_types_workspace_template_unique ON record_types (workspace_id, template_key) WHERE template_key IS NOT NULL');
 
@@ -70,6 +72,10 @@ return new class extends Migration
 
             $table->index(['record_type_id', 'archived_at', 'updated_at'], 'records_type_live');
             $table->index(['record_type_id', 'dedup_key'], 'records_type_dedup');
+            $table->unique(['id', 'workspace_id']);
+            // A record's workspace is always its tracker's workspace.
+            $table->foreign(['record_type_id', 'workspace_id'], 'records_type_same_workspace')
+                ->references(['id', 'workspace_id'])->on('record_types')->cascadeOnDelete();
         });
         DB::statement("ALTER TABLE records ADD CONSTRAINT records_values_object CHECK (jsonb_typeof(\"values\") = 'object')");
         DB::statement('ALTER TABLE records ADD CONSTRAINT records_values_size CHECK (octet_length("values"::text) <= 65536)');
@@ -89,6 +95,8 @@ return new class extends Migration
             $table->timestamp('created_at', 6); // microseconds: history stays in order within a second
 
             $table->index(['record_id', 'created_at']);
+            $table->foreign(['record_id', 'workspace_id'], 'record_changes_same_workspace')
+                ->references(['id', 'workspace_id'])->on('records')->cascadeOnDelete();
         });
 
         Schema::create('saved_views', function (Blueprint $table) {
@@ -107,6 +115,7 @@ return new class extends Migration
             $table->timestamps();
 
             $table->index(['record_type_id', 'user_id']);
+            $table->unique(['id', 'record_type_id']);
         });
 
         Schema::create('saved_view_defaults', function (Blueprint $table) {
@@ -114,6 +123,9 @@ return new class extends Migration
             $table->foreignUuid('record_type_id')->constrained()->cascadeOnDelete();
             $table->foreignUuid('saved_view_id')->constrained()->cascadeOnDelete();
             $table->primary(['user_id', 'record_type_id']);
+            // The default view must belong to the same tracker.
+            $table->foreign(['saved_view_id', 'record_type_id'], 'saved_view_defaults_same_type')
+                ->references(['id', 'record_type_id'])->on('saved_views')->cascadeOnDelete();
         });
     }
 

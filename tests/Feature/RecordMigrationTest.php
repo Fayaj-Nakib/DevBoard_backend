@@ -124,14 +124,47 @@ class RecordMigrationTest extends TestCase
             ->update(['values' => json_encode(['name' => str_repeat('x', 70000)])]));
     }
 
-    private function assertDatabaseRefuses(callable $write): void
+    public function test_the_database_refuses_rows_that_cross_workspaces_or_trackers(): void
+    {
+        $this->seedExistingData();
+        $this->seedExistingData(); // a second, unrelated workspace with its own tracker
+        [$typeA, $typeB] = DB::table('record_types')->orderBy('created_at')->get()->all();
+        $record = DB::table('records')->where('record_type_id', $typeA->id)->first();
+
+        // A record filed under workspace B but tracker A.
+        $this->assertDatabaseRefuses(fn () => DB::table('records')->where('id', $record->id)
+            ->update(['workspace_id' => $typeB->workspace_id]), '23503');
+
+        // History pointing at a record in another workspace.
+        $this->assertDatabaseRefuses(fn () => DB::table('record_changes')->insert([
+            'id' => (string) Str::uuid(), 'record_id' => $record->id, 'workspace_id' => $typeB->workspace_id,
+            'action' => 'updated', 'source' => 'web', 'changes' => '{}', 'created_at' => now(),
+        ]), '23503');
+
+        // A default view taken from another tracker.
+        $viewId = (string) Str::uuid();
+        DB::table('saved_views')->insert(['id' => $viewId, 'record_type_id' => $typeB->id, 'user_id' => $typeB->created_by, 'name' => 'B', 'created_at' => now(), 'updated_at' => now()]);
+        $this->assertDatabaseRefuses(fn () => DB::table('saved_view_defaults')->insert([
+            'user_id' => $typeB->created_by, 'record_type_id' => $typeA->id, 'saved_view_id' => $viewId,
+        ]), '23503');
+
+        // Deleting a tracker still removes its records, history and views.
+        DB::table('saved_view_defaults')->insert(['user_id' => $typeB->created_by, 'record_type_id' => $typeB->id, 'saved_view_id' => $viewId]);
+        DB::table('record_types')->where('id', $typeB->id)->delete();
+        $this->assertSame(0, DB::table('records')->where('record_type_id', $typeB->id)->count());
+        $this->assertSame(0, DB::table('saved_views')->where('record_type_id', $typeB->id)->count());
+        $this->assertSame(0, DB::table('saved_view_defaults')->where('record_type_id', $typeB->id)->count());
+        $this->assertSame(1, DB::table('records')->where('record_type_id', $typeA->id)->count());
+    }
+
+    private function assertDatabaseRefuses(callable $write, string $sqlState = '23514'): void
     {
         DB::beginTransaction();
         try {
             $write();
             $this->fail('the database accepted an invalid write');
         } catch (QueryException $e) {
-            $this->assertSame('23514', $e->getCode(), $e->getMessage());
+            $this->assertSame($sqlState, $e->getCode(), $e->getMessage());
         } finally {
             DB::rollBack();
         }

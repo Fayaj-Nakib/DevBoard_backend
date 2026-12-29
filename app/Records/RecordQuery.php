@@ -305,11 +305,11 @@ class RecordQuery
     {
         $like = '%'.self::escapeLike(mb_strtolower($q)).'%';
         $query->where(function (Builder $w) use ($like, $q) {
-            $w->whereRaw("lower(title) LIKE ? ESCAPE '\\'", [$like]);
+            $w->whereRaw("lower(title) LIKE ? ESCAPE '!'", [$like]);
             foreach ($this->fields as $key => $field) {
                 $type = $field->fieldType();
                 if ($type->searchable()) {
-                    $w->orWhereRaw("lower(\"values\"->>?) LIKE ? ESCAPE '\\'", [$key, $like]);
+                    $w->orWhereRaw("lower(\"values\"->>?) LIKE ? ESCAPE '!'", [$key, $like]);
                 } elseif ($type === FieldType::Select || $type === FieldType::MultiSelect) {
                     // Searching "interview" finds rows whose stage label contains it.
                     foreach ($field->config['options'] ?? [] as $o) {
@@ -322,9 +322,13 @@ class RecordQuery
         });
     }
 
+    /**
+     * Escape LIKE wildcards with "!", used as `ESCAPE '!'`. Not a backslash: PDO on PHP 8.3
+     * reads '\' in SQL as an escaped quote, which hides the placeholders that follow.
+     */
     public static function escapeLike(string $s): string
     {
-        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $s);
+        return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $s);
     }
 
     private function containment(string $key, mixed $value): string
@@ -433,8 +437,8 @@ class RecordQuery
     {
         $like = '%'.self::escapeLike($v).'%';
         match ($op) {
-            'contains' => $q->whereRaw("{$expr} LIKE ? ESCAPE '\\'", [...$bindings, $like]),
-            'not_contains' => $q->whereRaw("({$expr} IS NULL OR {$expr} NOT LIKE ? ESCAPE '\\')", [...$bindings, ...$bindings, $like]),
+            'contains' => $q->whereRaw("{$expr} LIKE ? ESCAPE '!'", [...$bindings, $like]),
+            'not_contains' => $q->whereRaw("({$expr} IS NULL OR {$expr} NOT LIKE ? ESCAPE '!')", [...$bindings, ...$bindings, $like]),
             'equals' => $q->whereRaw("{$expr} = ?", [...$bindings, $v]),
         };
     }
