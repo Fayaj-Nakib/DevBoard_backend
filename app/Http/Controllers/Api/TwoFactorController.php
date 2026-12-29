@@ -25,6 +25,11 @@ class TwoFactorController extends Controller
         /** @var User $user */
         $user = $request->user();
 
+        // Re-enrolling would silently replace an active secret; turning 2FA off needs a code.
+        if ($user->two_factor_confirmed_at) {
+            return response()->json(['message' => 'Two-factor authentication is already enabled. Disable it first to set it up again.'], 409);
+        }
+
         $secret = $this->g2fa->generateSecretKey();
 
         $user->update([

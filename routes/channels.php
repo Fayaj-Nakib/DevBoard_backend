@@ -3,6 +3,7 @@
 use App\Models\Project;
 use App\Models\Workspace;
 use Illuminate\Support\Facades\Broadcast;
+use Illuminate\Support\Str;
 
 /*
 |--------------------------------------------------------------------------
@@ -22,7 +23,7 @@ Broadcast::channel('private-user.{userId}', function ($user, $userId) {
 
 // Workspace channel — any workspace member may subscribe
 Broadcast::channel('private-workspace.{workspaceId}', function ($user, $workspaceId) {
-    $workspace = Workspace::find($workspaceId);
+    $workspace = Str::isUuid($workspaceId) ? Workspace::find($workspaceId) : null;
     if (! $workspace) {
         return false;
     }
@@ -32,7 +33,7 @@ Broadcast::channel('private-workspace.{workspaceId}', function ($user, $workspac
 
 // Project channel — any workspace member with access to this project may subscribe
 Broadcast::channel('private-project.{projectId}', function ($user, $projectId) {
-    $project = Project::find($projectId);
+    $project = Str::isUuid($projectId) ? Project::find($projectId) : null;
     if (! $project) {
         return false;
     }
