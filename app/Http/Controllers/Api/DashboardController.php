@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Task;
 use App\Models\Workspace;
+use App\Support\LocalDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -28,7 +29,10 @@ class DashboardController extends Controller
             'scope' => 'nullable|in:mine,all',
         ]);
 
-        $today = CarbonImmutable::parse($request->input('date', now()->toDateString()))->startOfDay();
+        // An explicit ?date= shows that day; otherwise "today" is the client's local date.
+        $today = $request->filled('date')
+            ? CarbonImmutable::parse($request->input('date'))->startOfDay()
+            : LocalDate::today($request);
         $todayStr = $today->toDateString();
         $weekStart = $today->startOfWeek();               // Monday
         $lastWeekStart = $weekStart->subWeek();

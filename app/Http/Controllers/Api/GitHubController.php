@@ -19,19 +19,26 @@ class GitHubController extends Controller
     // GET /workspaces/{workspace}/github
     public function status(Request $request, Workspace $workspace): JsonResponse
     {
-        $this->wsGate($workspace, ['owner', 'admin', 'member', 'guest']);
+        $user = $this->wsGate($workspace, ['owner', 'admin', 'member', 'guest']);
 
         $integration = $workspace->githubIntegration;
         if (! $integration) {
             return response()->json(['connected' => false]);
         }
 
-        return response()->json([
+        $status = [
             'connected' => true,
             'github_username' => $integration->github_username,
-            'webhook_url' => url("/api/webhooks/github/{$workspace->id}"),
-            'webhook_secret' => $integration->webhook_secret,
-        ]);
+        ];
+
+        // The webhook URL and signing secret let someone forge GitHub events: only the
+        // roles that can manage the integration see them.
+        if (in_array($workspace->userRole($user), ['owner', 'admin'], true)) {
+            $status['webhook_url'] = url("/api/webhooks/github/{$workspace->id}");
+            $status['webhook_secret'] = $integration->webhook_secret;
+        }
+
+        return response()->json($status);
     }
 
     // POST /workspaces/{workspace}/github

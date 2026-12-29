@@ -18,7 +18,8 @@ class User extends Authenticatable
         'two_factor_secret', 'two_factor_confirmed_at', 'two_factor_recovery_codes',
     ];
 
-    protected $hidden = ['password', 'remember_token'];
+    // Never serialised: credentials and 2FA material (encrypted, but still not for clients).
+    protected $hidden = ['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'];
 
     protected $casts = [
         'email_verified_at' => 'datetime',

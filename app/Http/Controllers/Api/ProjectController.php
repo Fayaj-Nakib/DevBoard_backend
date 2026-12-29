@@ -8,6 +8,7 @@ use App\Models\ProjectMember;
 use App\Models\ProjectStatus;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Support\LocalDate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -24,7 +25,7 @@ class ProjectController extends Controller
             'tasks' => fn ($q) => $q->whereNull('parent_id'),
             'tasks as done_tasks_count' => fn ($q) => $q->whereNull('parent_id')->where('status', 'done'),
             'tasks as overdue_tasks_count' => fn ($q) => $q->whereNull('parent_id')->where('status', '!=', 'done')
-                ->whereDate('due_date', '<', now()->toDateString()),
+                ->whereDate('due_date', '<', LocalDate::todayString()),
         ]);
 
         if ($wsRole === 'guest') {

@@ -15,9 +15,15 @@ class WorkspaceController extends Controller
     {
         $workspaces = $request->user()
             ->memberships()
-            ->with('workspace')
+            // Counts for the workspace cards (they showed "1 members" / "0 projects" for every workspace).
+            ->with(['workspace' => fn ($q) => $q->withCount([
+                'members',
+                'projects' => fn ($p) => $p->whereNull('archived_at'),
+            ])])
             ->get()
-            ->pluck('workspace');
+            ->pluck('workspace')
+            ->filter()
+            ->values();
 
         return response()->json($workspaces);
     }
