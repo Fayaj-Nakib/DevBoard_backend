@@ -87,7 +87,7 @@ class RecordTypeController extends Controller
             return $type;
         });
 
-        return response()->json($type->load('fields'), 201);
+        return response()->json($type->refresh()->load('fields'), 201);
     }
 
     public function update(Request $request, Workspace $workspace, RecordType $recordType): JsonResponse

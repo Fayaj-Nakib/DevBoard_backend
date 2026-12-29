@@ -57,7 +57,7 @@ class RecordFieldController extends Controller
             'position' => (int) $type->fields->max('position') + 1,
         ]);
 
-        return response()->json($field, 201);
+        return response()->json($field->refresh(), 201);
     }
 
     public function update(Request $request, Workspace $workspace, RecordType $recordType, RecordField $recordField): JsonResponse

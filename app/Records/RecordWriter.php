@@ -36,7 +36,9 @@ class RecordWriter
             ]);
             $this->log($record, $user, 'created', $source, $this->diff([], $values));
 
-            return $record;
+            // Reload so columns filled by database defaults (version, archived_at) are present:
+            // clients send version back as expected_version on their next edit.
+            return $record->refresh();
         });
     }
 
