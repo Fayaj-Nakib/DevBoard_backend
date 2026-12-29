@@ -11,6 +11,9 @@ php artisan view:cache
 echo "==> Running migrations..."
 php artisan migrate --force
 
+echo "==> Deleting files of deleted attachments..."
+php artisan attachments:purge || echo "attachments:purge failed; continuing"
+
 echo "==> Starting PHP-FPM..."
 php-fpm -D
 

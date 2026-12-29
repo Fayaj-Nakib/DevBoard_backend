@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
+use App\Support\AttachmentFiles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -66,6 +67,7 @@ class WorkspaceController extends Controller
     {
         $this->gate($workspace, ['owner']);
         $workspace->delete();
+        AttachmentFiles::purge(); // the database removed the tasks' attachments
 
         return response()->json(null, 204);
     }

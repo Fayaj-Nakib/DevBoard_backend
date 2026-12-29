@@ -11,6 +11,7 @@ use App\Jobs\WebhookDispatchJob;
 use App\Models\Comment;
 use App\Models\Task;
 use App\Models\User;
+use App\Support\AttachmentFiles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -76,6 +77,7 @@ class CommentController extends Controller
         abort_if($comment->task_id !== $task->id, 404);
         abort_if($comment->user_id !== $request->user()->id, 403);
         $comment->delete();
+        AttachmentFiles::purge();
 
         return response()->json(null, 204);
     }

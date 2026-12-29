@@ -17,3 +17,6 @@ Schedule::command('automations:check-due-dates')->dailyAt('08:00');
 // Hourly: send digest emails to users whose preferred hour matches
 Schedule::command('digest:send')->hourly();
 Schedule::command('sanctum:prune-expired --hours=24')->daily();
+
+// Files of deleted attachments (also purged after each delete and at container start).
+Schedule::command('attachments:purge')->daily();

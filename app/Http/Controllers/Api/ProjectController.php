@@ -7,6 +7,7 @@ use App\Models\Project;
 use App\Models\ProjectMember;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Support\AttachmentFiles;
 use App\Support\LocalDate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -81,6 +82,7 @@ class ProjectController extends Controller
     {
         $this->projectRoleGate($workspace, $project, ['owner', 'admin']);
         $project->delete();
+        AttachmentFiles::purge(); // the database removed the tasks' attachments
 
         return response()->json(null, 204);
     }
