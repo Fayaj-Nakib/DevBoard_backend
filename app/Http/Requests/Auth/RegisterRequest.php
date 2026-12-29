@@ -15,8 +15,20 @@ class RegisterRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'password' => ['required', 'string', 'min:8', 'max:255', 'confirmed'],
+            'terms' => ['accepted'],
+            // Bot traps: a hidden field people never fill, and how long the form was open.
+            'website' => ['nullable', 'max:0'],
+            'form_elapsed_ms' => ['nullable', 'integer', 'min:0'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'terms.accepted' => 'Please accept the Terms of Service and Privacy Policy.',
+            'website.max' => 'Registration failed. Please try again.',
         ];
     }
 }

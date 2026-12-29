@@ -2,13 +2,15 @@
 
 namespace App\Models;
 
+use App\Notifications\PasswordChanged;
 use App\Traits\HasUuid;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-class User extends Authenticatable
+class User extends Authenticatable implements MustVerifyEmail
 {
     use HasApiTokens, HasFactory, HasUuid, Notifiable;
 
@@ -28,6 +30,16 @@ class User extends Authenticatable
         'digest_hour' => 'integer',
         'last_digest_sent' => 'date',
     ];
+
+    public function getTwoFactorEnabledAttribute(): bool
+    {
+        return $this->two_factor_confirmed_at !== null && $this->two_factor_secret !== null;
+    }
+
+    public function sendPasswordChangedNotification(): void
+    {
+        $this->notify(new PasswordChanged);
+    }
 
     public function workspaces()
     {
