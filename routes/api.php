@@ -23,7 +23,10 @@ use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectMemberController;
 use App\Http\Controllers\Api\ProjectStatusController;
 use App\Http\Controllers\Api\RecordController;
+use App\Http\Controllers\Api\RecordDeadlineController;
 use App\Http\Controllers\Api\RecordFieldController;
+use App\Http\Controllers\Api\RecordLinkController;
+use App\Http\Controllers\Api\RecordTemplateController;
 use App\Http\Controllers\Api\RecordTypeController;
 use App\Http\Controllers\Api\RecurringTaskController;
 use App\Http\Controllers\Api\SavedViewController;
@@ -276,5 +279,20 @@ Route::middleware(['auth:sanctum', 'throttle:api', 'project.role'])->group(funct
         Route::patch('{recordType}/views/{savedView}', [SavedViewController::class, 'update']);
         Route::delete('{recordType}/views/{savedView}', [SavedViewController::class, 'destroy']);
         Route::put('{recordType}/views/{savedView}/default', [SavedViewController::class, 'makeDefault']);
+
+        // M5: links between rows and tasks/rows, and the tracker's task project.
+        Route::post('{recordType}/default-project', [RecordTemplateController::class, 'defaultProject']);
+        Route::get('{recordType}/records/{record}/links', [RecordLinkController::class, 'index']);
+        Route::post('{recordType}/records/{record}/links', [RecordLinkController::class, 'store']);
+        Route::delete('{recordType}/records/{record}/links/{recordLink}', [RecordLinkController::class, 'destroy']);
     });
+
+    // Tracker templates, the Higher Education setup, row search and the dashboard deadlines card (M5).
+    Route::get('workspaces/{workspace}/record-templates', [RecordTemplateController::class, 'index']);
+    Route::post('workspaces/{workspace}/record-templates/{templateKey}/install', [RecordTemplateController::class, 'install'])
+        ->where('templateKey', '[a-z_]{1,50}');
+    Route::post('higher-education/setup', [RecordTemplateController::class, 'setupHigherEducation'])->middleware('verified');
+    Route::get('workspaces/{workspace}/record-search', [RecordLinkController::class, 'search']);
+    Route::get('workspaces/{workspace}/record-deadlines', [RecordDeadlineController::class, 'index']);
+    Route::get('tasks/{task}/record-links', [RecordLinkController::class, 'forTask']);
 });

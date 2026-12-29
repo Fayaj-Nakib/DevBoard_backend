@@ -35,7 +35,7 @@ class AppServiceProvider extends ServiceProvider
         $uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
         Route::patterns(array_fill_keys([
             'attachment', 'automationRule', 'comment', 'dependency', 'field', 'importJob', 'label',
-            'milestone', 'notification', 'project', 'record', 'recordField', 'recordType', 'savedView',
+            'milestone', 'notification', 'project', 'record', 'recordField', 'recordLink', 'recordType', 'savedView',
             'sprint', 'status', 'task', 'template', 'timeLog', 'user', 'webhook', 'workspace',
         ], $uuid));
 

@@ -32,16 +32,7 @@ class WorkspaceController extends Controller
     {
         $request->validate(['name' => 'required|string|max:255']);
 
-        $workspace = Workspace::create([
-            'name' => $request->name,
-            'owner_id' => $request->user()->id,
-        ]);
-
-        WorkspaceMember::create([
-            'workspace_id' => $workspace->id,
-            'user_id' => $request->user()->id,
-            'role' => 'owner',
-        ]);
+        $workspace = Workspace::createOwnedBy($request->user(), $request->name);
 
         return response()->json($workspace->load('members'), 201);
     }

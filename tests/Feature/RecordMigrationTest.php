@@ -24,7 +24,10 @@ class RecordMigrationTest extends TestCase
 
     private const MIGRATION = 'database/migrations/2026_12_31_000001_create_record_tracker_tables.php';
 
-    private const NEW_TABLES = ['record_types', 'record_fields', 'records', 'record_changes', 'saved_views', 'saved_view_defaults'];
+    /** M5 builds on these tables, so it is rolled back first and reapplied last. */
+    private const M5_MIGRATION = 'database/migrations/2027_01_01_000001_create_record_links_table.php';
+
+    private const NEW_TABLES = ['record_types', 'record_fields', 'records', 'record_changes', 'saved_views', 'saved_view_defaults', 'record_links'];
 
     private function existingTables(): array
     {
@@ -85,7 +88,9 @@ class RecordMigrationTest extends TestCase
         $this->assertStringStartsWith('25:', $rows['tasks']);
 
         $migration = require base_path(self::MIGRATION);
+        $m5 = require base_path(self::M5_MIGRATION);
 
+        $m5->down();
         $migration->down();
         foreach (self::NEW_TABLES as $table) {
             $this->assertFalse(Schema::hasTable($table), "{$table} should be dropped by down()");
@@ -95,6 +100,7 @@ class RecordMigrationTest extends TestCase
         $this->assertSame($rows, $this->checksums($tables), 'down() must not change existing rows');
 
         $migration->up();
+        $m5->up();
         foreach (self::NEW_TABLES as $table) {
             $this->assertTrue(Schema::hasTable($table), "{$table} should be created by up()");
             $this->assertSame(0, DB::table($table)->count());

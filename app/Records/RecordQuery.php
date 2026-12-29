@@ -207,7 +207,31 @@ class RecordQuery
             }
         }
 
+        if ($op === 'not_superset_of_field') {
+            return ['field' => $key, 'op' => $op, 'value' => $this->otherMultiSelect($key, $value)];
+        }
+
         return ['field' => $key, 'op' => $op, 'value' => $this->validateOperand($type, $op, $value, $config)];
+    }
+
+    /**
+     * not_superset_of_field: "this field does not contain every option of that one", e.g.
+     * Documents ready vs Documents required. The other field must be a multi select whose
+     * options all exist in this field (same option ids), or the comparison would mean nothing.
+     */
+    private function otherMultiSelect(string $key, mixed $other): string
+    {
+        $field = $this->fields[$key];
+        $target = is_string($other) ? ($this->fields[$other] ?? null) : null;
+        if ($target === null || $other === $key || $target->fieldType() !== FieldType::MultiSelect) {
+            throw new FieldValueException('Compare with another multi-select field of this tracker.');
+        }
+        $mine = array_column($field->config['options'] ?? [], 'id');
+        if (array_diff(array_column($target->config['options'] ?? [], 'id'), $mine) !== []) {
+            throw new FieldValueException("{$field->label} and {$target->label} must have the same options to be compared.");
+        }
+
+        return $other;
     }
 
     private function validateOperand(FieldType $type, string $op, mixed $value, array $config): mixed
@@ -237,7 +261,7 @@ class RecordQuery
             'is', 'is_not' => is_string($value) && in_array($value, $ids, true) ? $value : throw new FieldValueException('Choose an option of this field.'),
             'is_any_of', 'is_none_of', 'has_any', 'has_all', 'has_none' => $list($value),
             'currency_is' => is_string($value) && preg_match('/^[A-Za-z]{3}$/', $value) ? strtoupper($value) : throw new FieldValueException('Use a 3-letter currency code.'),
-            'within_next_days' => filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 3650]]) !== false
+            'within_next_days', 'within_last_days' => filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 3650]]) !== false
                 ? (int) $value : throw new FieldValueException('Enter a number of days from 0 to 3650.'),
             'on', 'before', 'after' => FieldType::date($value),
             'between' => match ($type) {
@@ -408,6 +432,11 @@ class RecordQuery
 
             case FieldType::MultiSelect:
                 match ($op) {
+                    // Missing documents: required has an option that ready lacks (empty required → never missing).
+                    'not_superset_of_field' => $q->whereRaw(
+                        'NOT (COALESCE("values"->?, CAST(\'[]\' AS jsonb)) @> COALESCE("values"->?, CAST(\'[]\' AS jsonb)))',
+                        [$key, $v]
+                    ),
                     'has_all' => $q->whereRaw(...$contains($v)),
                     'has_any' => $this->anyOf($q, fn ($id) => $this->containment($key, [$id]), $v, negate: false),
                     'has_none' => $this->anyOf($q, fn ($id) => $this->containment($key, [$id]), $v, negate: true),
@@ -469,6 +498,7 @@ class RecordQuery
             'after' => $q->whereRaw("{$sql} > CAST(? AS date)", [...$b, $v]),
             'between' => $q->whereRaw("{$sql} BETWEEN CAST(? AS date) AND CAST(? AS date)", [...$b, $v[0], $v[1]]),
             'within_next_days' => $q->whereRaw("{$sql} BETWEEN CAST(? AS date) AND CAST(? AS date)", [...$b, $today, $this->today->addDays($v)->format('Y-m-d')]),
+            'within_last_days' => $q->whereRaw("{$sql} BETWEEN CAST(? AS date) AND CAST(? AS date)", [...$b, $this->today->subDays($v)->format('Y-m-d'), $today]),
             'past_due' => $q->whereRaw("{$sql} < CAST(? AS date)", [...$b, $today]),
         };
     }

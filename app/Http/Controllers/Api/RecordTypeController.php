@@ -6,6 +6,7 @@ use App\Fields\FieldType;
 use App\Fields\FieldValueException;
 use App\Http\Controllers\Api\Concerns\TrackerAccess;
 use App\Http\Controllers\Controller;
+use App\Models\Project;
 use App\Models\Record;
 use App\Models\RecordField;
 use App\Models\RecordType;
@@ -73,7 +74,7 @@ class RecordTypeController extends Controller
             $type = RecordType::create([
                 'workspace_id' => $workspace->id,
                 'name' => trim($data['name']),
-                'slug' => $this->uniqueSlug($workspace, $data['name']),
+                'slug' => RecordType::uniqueSlug($workspace->id, $data['name']),
                 'icon' => $data['icon'] ?? null,
                 'title_field_key' => $titleKey,
                 'dedup_fields' => $dedup,
@@ -101,8 +102,24 @@ class RecordTypeController extends Controller
             'dedup_fields' => 'sometimes|array|max:'.Dedup::MAX_FIELDS,
             'dedup_fields.*' => 'string|distinct',
             'position' => 'sometimes|integer|min:0|max:10000',
+            'title_fields' => 'sometimes|array|max:3',
+            'title_fields.*' => 'string|distinct',
+            'default_project_id' => 'sometimes|nullable|uuid',
         ]);
         $live = $type->liveFields();
+
+        if (array_key_exists('title_fields', $data)) {
+            foreach ($data['title_fields'] as $key) {
+                if (($live[$key] ?? null)?->type !== 'text') {
+                    throw ValidationException::withMessages(['title_fields' => 'The row title can only be built from text fields.']);
+                }
+            }
+            $data['title_fields'] = array_values($data['title_fields']);
+        }
+        if (! empty($data['default_project_id'])
+            && ! Project::whereKey($data['default_project_id'])->where('workspace_id', $workspace->id)->exists()) {
+            throw ValidationException::withMessages(['default_project_id' => 'Choose a project in this workspace.']);
+        }
 
         if (isset($data['title_field_key']) && ($live[$data['title_field_key']] ?? null)?->type !== 'text') {
             throw ValidationException::withMessages(['title_field_key' => 'Choose a text field as the row title.']);
@@ -112,7 +129,8 @@ class RecordTypeController extends Controller
         }
 
         DB::transaction(function () use ($type, $data) {
-            $titleChanged = isset($data['title_field_key']) && $data['title_field_key'] !== $type->title_field_key;
+            $titleChanged = (isset($data['title_field_key']) && $data['title_field_key'] !== $type->title_field_key)
+                || (array_key_exists('title_fields', $data) && $data['title_fields'] !== ($type->title_fields ?? []));
             $dedupChanged = array_key_exists('dedup_fields', $data) && $data['dedup_fields'] !== $type->dedup_fields;
             $type->update($data);
             if ($titleChanged || $dedupChanged) {
@@ -235,17 +253,6 @@ class RecordTypeController extends Controller
         return array_values($keys);
     }
 
-    private function uniqueSlug(Workspace $workspace, string $name): string
-    {
-        $base = Str::slug($name) ?: 'tracker';
-        $slug = $base;
-        for ($n = 2; RecordType::where('workspace_id', $workspace->id)->where('slug', $slug)->exists(); $n++) {
-            $slug = $base.'-'.$n;
-        }
-
-        return $slug;
-    }
-
     /** Titles and duplicate keys follow the tracker's settings. */
     private function recomputeDerived(RecordType $type): void
     {
@@ -253,7 +260,7 @@ class RecordTypeController extends Controller
             foreach ($records as $record) {
                 $values = $record->values ?? [];
                 Record::whereKey($record->id)->update([
-                    'title' => mb_substr((string) ($values[$type->title_field_key] ?? ''), 0, 255),
+                    'title' => $type->titleFor($values),
                     'dedup_key' => Dedup::key($type, $values),
                 ]);
             }

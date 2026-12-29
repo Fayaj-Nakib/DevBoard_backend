@@ -121,6 +121,10 @@ class RecordQueryTest extends TestCase
         $this->assertSame(['Acme'], $this->filter('follow_up_on', 'past_due', null, $local));
         $this->assertSame(['Globex'], $this->filter('follow_up_on', 'within_next_days', 0, $local));
         $this->assertSame(['Globex', 'Initech'], $this->filter('follow_up_on', 'within_next_days', 10, $local));
+        // Looking back: today and the days before it, never the future.
+        $this->assertSame(['Globex'], $this->filter('follow_up_on', 'within_last_days', 0, $local));
+        $this->assertSame(['Acme', 'Globex'], $this->filter('follow_up_on', 'within_last_days', 1, $local));
+        $this->assertSame(['Acme'], $this->filter('follow_up_on', 'within_last_days', 0, ['X-Local-Date' => '2030-01-09']));
     }
 
     public function test_match_any_and_combined_rules(): void

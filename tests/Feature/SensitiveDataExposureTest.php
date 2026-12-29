@@ -93,6 +93,8 @@ class SensitiveDataExposureTest extends TestCase
         $record = $this->actingAs($this->member)->postJson("{$base}/{$type}/records", ['values' => ['name' => 'Synthetic role']])->assertCreated()->json('id');
         $this->actingAs($this->owner)->patchJson("{$base}/{$type}/records/{$record}", ['values' => ['name' => 'Synthetic role 2']])->assertOk();
         $view = $this->actingAs($this->owner)->postJson("{$base}/{$type}/views", ['name' => 'All', 'is_shared' => true])->assertCreated()->json('id');
+        // The member links the row to a task (link listings embed the task's assignees).
+        $this->actingAs($this->member)->postJson("{$base}/{$type}/records/{$record}/links", ['task_id' => $task->id])->assertCreated();
 
         $this->ids = [
             'workspace' => $this->workspace->id, 'project' => $project->id, 'task' => $task->id,
@@ -180,6 +182,7 @@ class SensitiveDataExposureTest extends TestCase
                 $uri = str_replace('{'.$name.'}', $this->ids[$name], $uri);
             }
             $query = str_ends_with($uri, 'api/search') ? '?q=Synthetic&workspace_id='.$this->workspace->id : '';
+            $query = str_ends_with($uri, '/record-search') ? '?q=Synthetic' : $query;
             $urls[] = '/'.$uri.$query;
         }
 
@@ -201,7 +204,7 @@ class SensitiveDataExposureTest extends TestCase
     {
         $urls = $this->getUrls();
         $this->assertGreaterThan(35, count($urls), 'the route walk should cover the API');
-        $this->assertCount(5, array_filter($urls, fn ($u) => str_contains($u, '/record-types')), 'the walk should reach every tracker GET route');
+        $this->assertCount(6, array_filter($urls, fn ($u) => str_contains($u, '/record-types')), 'the walk should reach every tracker GET route');
 
         $visited = 0;
         foreach (['member' => $this->member, 'owner' => $this->owner] as $viewer => $user) {
