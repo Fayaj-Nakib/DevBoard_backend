@@ -20,6 +20,12 @@ class MilestoneController extends Controller
             ->orderBy('due_date')
             ->get();
 
+        // Same rule as Milestone::progress, computed from the counts above (no query per milestone).
+        $milestones->each(fn ($m) => $m->setAttribute(
+            'progress',
+            $m->tasks_count ? (int) round($m->done_tasks_count / $m->tasks_count * 100) : 0,
+        ));
+
         return response()->json($milestones);
     }
 

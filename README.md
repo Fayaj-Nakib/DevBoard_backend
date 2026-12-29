@@ -2,7 +2,7 @@
 
 > REST API backend for DevBoard — a SaaS-style Kanban project management tool.
 
-**Live demo:** https://dev-board-frontend.vercel.app
+**Live app:** https://devboard.fayajnakib.com (also https://dev-board-frontend.vercel.app)
 **Demo login:** `demo@devboard.app` / `demo1234`
 **Frontend:** https://github.com/Fayaj-Nakib/DevBoard_Frontend
 
@@ -18,7 +18,9 @@
 
 DevBoard is a multi-tenant project management API in the vein of Linear or Jira: users create **workspaces**, organize work into **projects**, and manage **tasks** on a Kanban board with sprints, milestones, and a backlog. Every workspace is isolated from every other — access is gated by a shared role check on every project-scoped controller, verifying both the caller's role *and* that the project being accessed actually belongs to the workspace in the URL. On top of that sits an event-driven automation engine (trigger → queued action → logged result), HMAC-signed outbound webhooks with retries, a GitHub integration that syncs PR/issue state onto tasks, and TOTP-based two-factor auth. This repository is the Laravel 13 REST API; the Next.js frontend lives in a separate repo — see [DevBoard_Frontend](https://github.com/Fayaj-Nakib/DevBoard_Frontend).
 
-**API base URL:** https://devboard-backend-50cx.onrender.com/api
+**API base URL:** https://devboard-api-ay98.onrender.com/api
+
+Production hosting, environment variables, deploy/rollback and known risks: [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md).
 
 ---
 
@@ -70,7 +72,7 @@ Every API controller that takes `{workspace}` and `{project}` route parameters r
 | Framework | Laravel 13 |
 | Language | PHP 8.3 |
 | Auth | Laravel Sanctum (token-based) + TOTP 2FA |
-| Database | PostgreSQL 16 (Neon on prod) |
+| Database | PostgreSQL (16 locally/CI, 17 on Neon in production) |
 | Real-time | Pusher (private channels) |
 | Queue | Database driver locally; **sync on Render's free tier** — queued jobs run inline in production, not on a background worker |
 | Mail | Gmail SMTP / log driver (dev) |
