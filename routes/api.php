@@ -51,6 +51,10 @@ Route::post('webhooks/github/{workspace}', [GitHubController::class, 'webhook'])
 
 // Public
 Route::get('/auth/config', [AuthController::class, 'config']);
+
+// Attachment files: no session, a signed and expiring link instead (see Attachment::url).
+Route::get('attachments/{attachment}/file', [AttachmentController::class, 'file'])
+    ->middleware(['signed:relative', 'throttle:api'])->name('attachments.file');
 Route::prefix('auth')->middleware('throttle:auth')->group(function () {
     Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
     Route::post('/login', [AuthController::class, 'login']);
