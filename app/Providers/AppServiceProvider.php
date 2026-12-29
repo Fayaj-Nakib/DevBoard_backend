@@ -35,8 +35,8 @@ class AppServiceProvider extends ServiceProvider
         $uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
         Route::patterns(array_fill_keys([
             'attachment', 'automationRule', 'comment', 'dependency', 'field', 'importJob', 'label',
-            'milestone', 'notification', 'project', 'sprint', 'status', 'task', 'template', 'timeLog',
-            'user', 'webhook', 'workspace',
+            'milestone', 'notification', 'project', 'record', 'recordField', 'recordType', 'savedView',
+            'sprint', 'status', 'task', 'template', 'timeLog', 'user', 'webhook', 'workspace',
         ], $uuid));
 
         // Credential endpoints: per email+IP (slows targeted guessing) and per IP (slows spraying).

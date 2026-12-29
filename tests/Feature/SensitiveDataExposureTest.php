@@ -87,9 +87,17 @@ class SensitiveDataExposureTest extends TestCase
         $github = GitHubIntegration::create(['workspace_id' => $this->workspace->id, 'access_token' => 'ghp_syntheticAccessToken0000', 'github_username' => 'synthetic', 'webhook_secret' => 'synthetic-github-signing-secret']);
         $this->webhookSigningSecret = 'synthetic-github-signing-secret';
 
+        // A tracker with a record edited by the member (history embeds users) and a shared view.
+        $base = "/api/workspaces/{$this->workspace->id}/record-types";
+        $type = $this->actingAs($this->owner)->postJson($base, ['name' => 'Jobs'])->assertCreated()->json('id');
+        $record = $this->actingAs($this->member)->postJson("{$base}/{$type}/records", ['values' => ['name' => 'Synthetic role']])->assertCreated()->json('id');
+        $this->actingAs($this->owner)->patchJson("{$base}/{$type}/records/{$record}", ['values' => ['name' => 'Synthetic role 2']])->assertOk();
+        $view = $this->actingAs($this->owner)->postJson("{$base}/{$type}/views", ['name' => 'All', 'is_shared' => true])->assertCreated()->json('id');
+
         $this->ids = [
             'workspace' => $this->workspace->id, 'project' => $project->id, 'task' => $task->id,
             'sprint' => $sprint->id, 'milestone' => $milestone->id, 'webhook' => $webhook->id,
+            'recordType' => $type, 'record' => $record, 'savedView' => $view,
         ];
 
         // Any API token: its plain text and stored hash.
@@ -193,6 +201,7 @@ class SensitiveDataExposureTest extends TestCase
     {
         $urls = $this->getUrls();
         $this->assertGreaterThan(35, count($urls), 'the route walk should cover the API');
+        $this->assertCount(5, array_filter($urls, fn ($u) => str_contains($u, '/record-types')), 'the walk should reach every tracker GET route');
 
         $visited = 0;
         foreach (['member' => $this->member, 'owner' => $this->owner] as $viewer => $user) {

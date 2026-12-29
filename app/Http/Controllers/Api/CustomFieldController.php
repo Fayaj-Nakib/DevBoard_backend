@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Fields\FieldType;
 use App\Http\Controllers\Controller;
 use App\Models\CustomFieldDefinition;
 use App\Models\CustomFieldValue;
@@ -12,6 +13,7 @@ use App\Models\Workspace;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 class CustomFieldController extends Controller
 {
@@ -39,7 +41,8 @@ class CustomFieldController extends Controller
 
         $data = $request->validate([
             'name' => 'required|string|max:100',
-            'field_type' => 'required|in:text,number,date,select,url,checkbox',
+            // The task custom-field column is a database enum of these six; trackers use all of FieldType.
+            'field_type' => ['required', Rule::in(FieldType::TASK_FIELD_TYPES)],
             'options' => 'nullable|array',
             'options.*' => 'string',
             'is_required' => 'boolean',
