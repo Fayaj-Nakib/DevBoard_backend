@@ -22,7 +22,11 @@ use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectMemberController;
 use App\Http\Controllers\Api\ProjectStatusController;
+use App\Http\Controllers\Api\RecordController;
+use App\Http\Controllers\Api\RecordFieldController;
+use App\Http\Controllers\Api\RecordTypeController;
 use App\Http\Controllers\Api\RecurringTaskController;
+use App\Http\Controllers\Api\SavedViewController;
 use App\Http\Controllers\Api\SearchController;
 use App\Http\Controllers\Api\SprintController;
 use App\Http\Controllers\Api\StatsController;
@@ -239,4 +243,38 @@ Route::middleware(['auth:sanctum', 'throttle:api', 'project.role'])->group(funct
     Route::patch('workspaces/{workspace}/projects/{project}/github/repo', [GitHubController::class, 'linkRepo']);
     Route::get('workspaces/{workspace}/projects/{project}/github/issues', [GitHubController::class, 'listIssues']);
     Route::patch('tasks/{task}/github', [GitHubController::class, 'linkTask']);
+
+    // Trackers (M3): record types, their fields, records and saved views. No guest access.
+    Route::prefix('workspaces/{workspace}/record-types')->group(function () {
+        Route::get('/', [RecordTypeController::class, 'index']);
+        Route::post('/', [RecordTypeController::class, 'store']);
+        Route::get('{recordType}', [RecordTypeController::class, 'show']);
+        Route::patch('{recordType}', [RecordTypeController::class, 'update']);
+        Route::post('{recordType}/archive', [RecordTypeController::class, 'archive']);
+        Route::post('{recordType}/restore', [RecordTypeController::class, 'restore']);
+        Route::delete('{recordType}', [RecordTypeController::class, 'destroy']);
+
+        Route::post('{recordType}/fields', [RecordFieldController::class, 'store']);
+        Route::post('{recordType}/fields/reorder', [RecordFieldController::class, 'reorder']);
+        Route::patch('{recordType}/fields/{recordField}', [RecordFieldController::class, 'update']);
+        Route::post('{recordType}/fields/{recordField}/convert', [RecordFieldController::class, 'convert']);
+        Route::post('{recordType}/fields/{recordField}/archive', [RecordFieldController::class, 'archive']);
+        Route::post('{recordType}/fields/{recordField}/restore', [RecordFieldController::class, 'restore']);
+
+        Route::get('{recordType}/records', [RecordController::class, 'index']);
+        Route::post('{recordType}/records', [RecordController::class, 'store']);
+        Route::post('{recordType}/records/bulk', [RecordController::class, 'bulk']);
+        Route::get('{recordType}/records/{record}', [RecordController::class, 'show']);
+        Route::patch('{recordType}/records/{record}', [RecordController::class, 'update']);
+        Route::post('{recordType}/records/{record}/archive', [RecordController::class, 'archive']);
+        Route::post('{recordType}/records/{record}/restore', [RecordController::class, 'restore']);
+        Route::post('{recordType}/records/{record}/duplicate', [RecordController::class, 'duplicate']);
+
+        Route::get('{recordType}/views', [SavedViewController::class, 'index']);
+        Route::post('{recordType}/views', [SavedViewController::class, 'store']);
+        Route::delete('{recordType}/views/default', [SavedViewController::class, 'clearDefault']);
+        Route::patch('{recordType}/views/{savedView}', [SavedViewController::class, 'update']);
+        Route::delete('{recordType}/views/{savedView}', [SavedViewController::class, 'destroy']);
+        Route::put('{recordType}/views/{savedView}/default', [SavedViewController::class, 'makeDefault']);
+    });
 });
