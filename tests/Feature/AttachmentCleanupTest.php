@@ -65,17 +65,21 @@ class AttachmentCleanupTest extends TestCase
     private function assertGone(Attachment $a): void
     {
         $this->assertNull(Attachment::find($a->id), 'the attachment row is gone');
-        Storage::disk('public')->assertMissing($a->stored_path);
-        // The task's folder goes with its last file.
-        if (! Attachment::where('stored_path', 'like', dirname($a->stored_path).'/%')->exists()) {
-            Storage::disk('public')->assertMissing(dirname($a->stored_path));
+        $this->assertFalse(DB::table('attachment_contents')->where('attachment_id', $a->id)->exists(), 'its stored bytes are gone');
+        if (str_starts_with($a->stored_path, 'attachments/')) {
+            // Attachments from before database storage: the file on disk goes too,
+            // and the task's folder with its last file.
+            Storage::disk('public')->assertMissing($a->stored_path);
+            if (! Attachment::where('stored_path', 'like', dirname($a->stored_path).'/%')->exists()) {
+                Storage::disk('public')->assertMissing(dirname($a->stored_path));
+            }
         }
     }
 
     private function assertKept(Attachment $a): void
     {
         $this->assertNotNull(Attachment::find($a->id), 'the attachment row is kept');
-        Storage::disk('public')->assertExists($a->stored_path);
+        $this->assertNotNull(AttachmentFiles::read($a), 'its file can still be read');
     }
 
     public function test_deleting_a_task_deletes_its_attachments_and_files(): void
@@ -96,13 +100,13 @@ class AttachmentCleanupTest extends TestCase
     public function test_attachment_urls_are_absolute_urls_on_the_api_host(): void
     {
         // The frontend links to `url` directly, from its own domain: a relative path
-        // would point at the frontend, not the API that serves /storage.
-        config(['filesystems.disks.public.url' => 'https://api.example.test/storage']);
-        Storage::fake('public', ['url' => 'https://api.example.test/storage']);
+        // would point at the frontend, not the API that serves the file.
+        config(['app.url' => 'https://api.example.test']);
         $a = $this->upload($this->task());
 
         $url = $this->getJson("/api/tasks/{$a->attachable_id}/attachments")->assertOk()->json('0.url');
-        $this->assertSame("https://api.example.test/storage/{$a->stored_path}", $url);
+        $this->assertStringStartsWith("https://api.example.test/api/attachments/{$a->id}/file?expires=", $url);
+        $this->assertStringContainsString('&signature=', $url);
     }
 
     public function test_bulk_delete_deletes_attachments(): void
@@ -170,12 +174,18 @@ class AttachmentCleanupTest extends TestCase
         $a = $this->upload($this->task());
         DB::table('projects')->where('id', $this->project->id)->delete();
 
-        $this->assertNull(Attachment::find($a->id));
+        $this->assertGone($a); // its bytes went with the row
         $this->assertSame([$a->stored_path], DB::table('attachment_file_deletions')->pluck('stored_path')->all());
-        Storage::disk('public')->assertExists($a->stored_path);
 
-        $this->artisan('attachments:purge')->expectsOutput('Deleted 1 attachment file(s).')->assertSuccessful();
-        $this->assertGone($a);
+        // An attachment from before database storage: its file waits for the purge.
+        $task = $this->task(Project::factory()->create(['workspace_id' => $this->ws->id, 'created_by' => $this->owner->id]));
+        Storage::disk('public')->put("attachments/{$task->id}/old.txt", 'x');
+        $old = $task->attachments()->create(['uploaded_by' => $this->owner->id, 'original_name' => 'old.txt', 'stored_path' => "attachments/{$task->id}/old.txt", 'size' => 1]);
+        DB::table('tasks')->where('id', $task->id)->delete();
+        Storage::disk('public')->assertExists($old->stored_path);
+
+        $this->artisan('attachments:purge')->expectsOutput('Deleted 2 attachment file(s).')->assertSuccessful();
+        $this->assertGone($old);
         $this->assertSame(0, DB::table('attachment_file_deletions')->count());
     }
 
@@ -248,7 +258,7 @@ class AttachmentCleanupTest extends TestCase
         $this->assertEquals($tasksBefore, DB::table('tasks')->orderBy('id')->get()->toArray(), 'no task is touched');
 
         AttachmentFiles::purge();
-        Storage::disk('public')->assertMissing($orphan->stored_path);
+        $this->assertGone($orphan);
         $this->assertKept($kept);
     }
 }

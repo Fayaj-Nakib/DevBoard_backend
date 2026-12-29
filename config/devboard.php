@@ -21,4 +21,16 @@ return [
 
     // Minutes a verification link stays valid.
     'verification_expire_minutes' => (int) env('VERIFICATION_EXPIRE_MINUTES', 1440),
+
+    /*
+    | Attachments are stored in the database (see AttachmentFiles), so their total size
+    | counts against the database's storage. Limits: one file, one workspace, everything.
+    */
+    'attachments' => [
+        'max_file_kb' => (int) env('ATTACHMENT_MAX_FILE_KB', 10240),
+        'workspace_quota_mb' => (int) env('ATTACHMENT_WORKSPACE_QUOTA_MB', 50),
+        'total_quota_mb' => (int) env('ATTACHMENT_TOTAL_QUOTA_MB', 200),
+        // Minutes a download link stays valid.
+        'link_minutes' => (int) env('ATTACHMENT_LINK_MINUTES', 120),
+    ],
 ];
