@@ -9,6 +9,7 @@ use App\Models\Workspace;
 use App\Records\Dedup;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\BuildsTrackers;
@@ -147,6 +148,67 @@ class RecordQueryTest extends TestCase
         $this->assertSame(['Acme'], $this->titles(['q' => 'C:\\jobs']));
         $this->assertSame([], $this->titles(['q' => '!_']));
         $this->assertSame([], $this->titles(['q' => "\\'"]));
+    }
+
+    public function test_search_matches_multi_select_labels_and_combines_with_filters_and_sort(): void
+    {
+        $this->assertSame(['Globex'], $this->titles(['q' => 'visa']));        // a multi-select label
+        $this->assertSame(['Umbrella'], $this->titles(['q' => 'REFERRAL']));
+        $this->assertSame(['Acme', 'Globex'], $this->titles(['q' => 'remote'])); // the "Remote" tag; "Remote OK" is a checkbox, not searched
+        $this->assertSame(['Acme', 'Initech'], $this->titles(['q' => 'analyst', 'sort' => 'follow_up_on:desc']));
+
+        // Search plus text and date filters plus a sort: every clause binds its own parameters.
+        $this->assertSame(['Acme'], $this->titles([
+            'q' => 'analyst',
+            'filters' => ['match' => 'all', 'rules' => [
+                ['field' => 'notes', 'op' => 'contains', 'value' => 'equity'],
+                ['field' => 'role', 'op' => 'not_contains', 'value' => 'II'],
+                ['field' => 'follow_up_on', 'op' => 'before', 'value' => '2030-01-15'],
+            ]],
+            'sort' => 'stage:asc,_title:desc',
+        ]));
+        $this->assertSame(['Acme', 'Initech'], $this->titles([
+            'q' => 'analyst',
+            'filters' => ['match' => 'any', 'rules' => [
+                ['field' => 'stage', 'op' => 'is', 'value' => 'opt_rejected'],
+                ['field' => 'tags', 'op' => 'has_any', 'value' => ['opt_remote']],
+            ]],
+        ]));
+    }
+
+    public function test_search_input_is_only_ever_a_bound_parameter(): void
+    {
+        $needle = "zq'x\\\\'; DROP TABLE records; --";
+        $queries = [];
+        DB::listen(function ($query) use (&$queries) {
+            $queries[] = $query;
+        });
+
+        $this->assertSame([], $this->titles([
+            'q' => $needle,
+            'filters' => ['match' => 'any', 'rules' => [
+                ['field' => 'notes', 'op' => 'contains', 'value' => $needle],
+                ['field' => 'role', 'op' => 'not_contains', 'value' => $needle],
+                ['field' => 'company', 'op' => 'equals', 'value' => $needle],
+            ]],
+        ]));
+        $this->assertTrue(Schema::hasTable('records'));
+
+        $records = array_filter($queries, fn ($q) => str_contains($q->sql, '"records"'));
+        $this->assertNotEmpty($records);
+        foreach ($records as $query) {
+            $this->assertStringNotContainsStringIgnoringCase('drop table', $query->sql, 'user input reached the SQL text');
+            // Every literal in the SQL is ours. None may contain a backslash: PDO on PHP 8.3 reads
+            // \' as an escaped quote and loses the placeholders after it (SQLSTATE HY093).
+            preg_match_all("/'(?:[^']|'')*'/", $query->sql, $literals);
+            foreach ($literals[0] as $literal) {
+                $this->assertStringNotContainsString('\\', $literal, "backslash in SQL literal {$literal}");
+            }
+            $placeholders = substr_count(preg_replace("/'(?:[^']|'')*'/", "''", $query->sql), '?');
+            $this->assertSame(count($query->bindings), $placeholders, 'placeholders and bindings differ: '.$query->sql);
+        }
+        $bound = array_merge(...array_map(fn ($q) => array_map('strval', $q->bindings), $records));
+        $this->assertNotEmpty(array_filter($bound, fn ($b) => stripos($b, 'drop table') !== false), 'the search should be sent as a binding');
     }
 
     public function test_sorting_puts_empty_values_last_and_selects_in_workflow_order(): void
