@@ -16,6 +16,7 @@ use App\Models\Task;
 use App\Models\TaskTemplate;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Support\AttachmentFiles;
 use App\Support\LocalDate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -427,6 +428,7 @@ class TaskController extends Controller
         $taskId = $task->id;
         $taskStatus = $task->status;
         $task->delete();
+        AttachmentFiles::purge();
         broadcast(new TaskDeletedEvent($taskId, $project->id, $taskStatus))->toOthers();
 
         return response()->json(null, 204);

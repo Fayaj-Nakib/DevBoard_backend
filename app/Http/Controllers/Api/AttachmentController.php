@@ -6,9 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Attachment;
 use App\Models\Task;
 use App\Models\User;
+use App\Support\AttachmentFiles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 
 class AttachmentController extends Controller
 {
@@ -48,6 +48,10 @@ class AttachmentController extends Controller
 
     public function destroy(Request $request, Task $task, Attachment $attachment): JsonResponse
     {
+        // The attachment must belong to the task in the URL: otherwise an admin of one
+        // workspace could delete another workspace's files through their own task.
+        abort_if($attachment->attachable_type !== Task::class || $attachment->attachable_id !== $task->id, 404);
+
         $workspace = $task->project->workspace;
         /** @var User $user */
         $user = $request->user();
@@ -55,10 +59,11 @@ class AttachmentController extends Controller
         $isUploader = $attachment->uploaded_by === $user->id;
         $isAdmin = in_array($role, ['owner', 'admin']);
 
-        abort_if(! $isUploader && ! $isAdmin, 403);
+        // Uploaders who have left the workspace can no longer delete.
+        abort_if(! in_array($role, ['owner', 'admin', 'member'], true) || (! $isUploader && ! $isAdmin), 403);
 
-        Storage::disk('public')->delete($attachment->stored_path);
         $attachment->delete();
+        AttachmentFiles::purge();
 
         return response()->json(null, 204);
     }

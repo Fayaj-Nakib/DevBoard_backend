@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\Workspace;
+use App\Support\AttachmentFiles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -50,6 +51,10 @@ class BulkTaskController extends Controller
             } catch (\Throwable) {
                 $failed++;
             }
+        }
+
+        if ($request->action === 'delete') {
+            AttachmentFiles::purge();
         }
 
         return response()->json(compact('updated', 'failed'));
