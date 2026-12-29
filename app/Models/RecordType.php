@@ -19,15 +19,19 @@ class RecordType extends Model
     protected $fillable = [
         'workspace_id', 'name', 'slug', 'icon', 'title_field_key', 'dedup_fields',
         'template_key', 'template_version', 'position', 'created_by', 'archived_at',
-        'title_fields', 'default_project_id',
+        'title_fields', 'default_project_id', 'import_mapping',
     ];
 
     /** Joins the parts of a composite row title ("Acme · Data Analyst"). */
     public const TITLE_SEPARATOR = ' · ';
 
+    /** Learnt import mapping: used server-side only. */
+    protected $hidden = ['import_mapping'];
+
     protected $casts = [
         'dedup_fields' => 'array',
         'title_fields' => 'array',
+        'import_mapping' => 'array',
         'archived_at' => 'datetime',
         'template_version' => 'integer',
         'position' => 'integer',

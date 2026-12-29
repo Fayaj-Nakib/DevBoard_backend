@@ -24,7 +24,9 @@ use App\Http\Controllers\Api\ProjectMemberController;
 use App\Http\Controllers\Api\ProjectStatusController;
 use App\Http\Controllers\Api\RecordController;
 use App\Http\Controllers\Api\RecordDeadlineController;
+use App\Http\Controllers\Api\RecordExportController;
 use App\Http\Controllers\Api\RecordFieldController;
+use App\Http\Controllers\Api\RecordImportController;
 use App\Http\Controllers\Api\RecordLinkController;
 use App\Http\Controllers\Api\RecordTemplateController;
 use App\Http\Controllers\Api\RecordTypeController;
@@ -285,7 +287,18 @@ Route::middleware(['auth:sanctum', 'throttle:api', 'project.role'])->group(funct
         Route::get('{recordType}/records/{record}/links', [RecordLinkController::class, 'index']);
         Route::post('{recordType}/records/{record}/links', [RecordLinkController::class, 'store']);
         Route::delete('{recordType}/records/{record}/links/{recordLink}', [RecordLinkController::class, 'destroy']);
+
+        // M6: import (preview, apply, history, undo) and export.
+        Route::post('{recordType}/imports/preview', [RecordImportController::class, 'preview'])->middleware(['verified', 'throttle:import-preview']);
+        Route::post('{recordType}/imports', [RecordImportController::class, 'store'])->middleware(['verified', 'throttle:import-apply']);
+        Route::get('{recordType}/imports', [RecordImportController::class, 'index']);
+        Route::post('{recordType}/imports/{importBatch}/undo', [RecordImportController::class, 'undo'])->middleware('verified');
+        Route::get('{recordType}/export', [RecordExportController::class, 'export']);
     });
+
+    // M6: every tracker of a workspace as one JSON backup, and its restore into a workspace without trackers.
+    Route::get('workspaces/{workspace}/tracker-backup', [RecordExportController::class, 'backup']);
+    Route::post('workspaces/{workspace}/tracker-backup/restore', [RecordExportController::class, 'restore'])->middleware(['verified', 'throttle:import-apply']);
 
     // Tracker templates, the Higher Education setup, row search and the dashboard deadlines card (M5).
     Route::get('workspaces/{workspace}/record-templates', [RecordTemplateController::class, 'index']);

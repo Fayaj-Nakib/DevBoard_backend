@@ -41,6 +41,7 @@ RUN mkdir -p /var/lib/nginx/tmp && chown -R www-data:www-data /var/lib/nginx
 # ── Config ────────────────────────────────────────────────────────────────────
 COPY docker/nginx.conf    /etc/nginx/nginx.conf
 COPY docker/start.sh      /start.sh
+COPY docker/php-uploads.ini /usr/local/etc/php/conf.d/zz-uploads.ini
 RUN chmod +x /start.sh
 
 EXPOSE 80

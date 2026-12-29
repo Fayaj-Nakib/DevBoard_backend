@@ -34,7 +34,7 @@ class AppServiceProvider extends ServiceProvider
         // before it reaches Postgres (which would reject it with a 500).
         $uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
         Route::patterns(array_fill_keys([
-            'attachment', 'automationRule', 'comment', 'dependency', 'field', 'importJob', 'label',
+            'attachment', 'automationRule', 'comment', 'dependency', 'field', 'importBatch', 'importJob', 'label',
             'milestone', 'notification', 'project', 'record', 'recordField', 'recordLink', 'recordType', 'savedView',
             'sprint', 'status', 'task', 'template', 'timeLog', 'user', 'webhook', 'workspace',
         ], $uuid));
@@ -62,6 +62,10 @@ class AppServiceProvider extends ServiceProvider
 
         // Authenticated API: generous per-user ceiling against runaway clients/scripts.
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(300)->by($request->user()?->id ?: $request->ip()));
+
+        // Tracker imports parse up to 5,000 rows in memory: per user, per hour.
+        RateLimiter::for('import-preview', fn (Request $request) => Limit::perHour(20)->by('import-preview|'.($request->user()?->id ?: $request->ip())));
+        RateLimiter::for('import-apply', fn (Request $request) => Limit::perHour(10)->by('import-apply|'.($request->user()?->id ?: $request->ip())));
 
         // Mail over Brevo's HTTPS API (MAIL_MAILER=brevo).
         Mail::extend('brevo', fn (array $config) => new BrevoTransport(

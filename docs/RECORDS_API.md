@@ -181,9 +181,60 @@ Every type except `checkbox` also supports the `is_empty` and `not_empty` operat
 - When a job application's stage changes to Applied and `applied_on` is empty, `applied_on` is set
   to the local date.
 
+## Import and export (M6)
+
+| Method and path | Role | Notes |
+|---|---|---|
+| `POST /{type}/imports/preview` | member, verified | Multipart: `file` (CSV or JSON, at most 2 MB, 5,000 rows, 80 columns), optional `mapping` (JSON `{column: target or null}`), `date_order` (`dmy` or `mdy`), `blank_clears`. Writes nothing. 20 per hour per user |
+| `POST /{type}/imports` | member, verified | The same fields plus `skip_invalid`. The file is sent again: it is parsed in memory and never stored, only its SHA-256. `201` with the batch. 10 per hour per user |
+| `GET /{type}/imports` | member | The last 50 imports, newest first, with `can_undo` and `undo_until` |
+| `POST /{type}/imports/{batch}/undo` | member, verified | Archives the rows the batch created. Rows edited since (version above 1) are kept and listed in `kept`. Updates and restores made by an import stay. Available for 30 days, once |
+| `GET /{type}/export?format=csv\|json` | member | The records query parameters (`q`, `filters`, `sort`, `archived`, `fields`) choose the rows and columns, so "export this view" sends the view's parameters |
+| `GET /workspaces/{ws}/tracker-backup` | owner, admin | Every tracker as one JSON file: fields (archived too), shared views, rows (archived too) and links |
+| `POST /workspaces/{ws}/tracker-backup/restore` | owner, admin, verified | Multipart `file`, at most 8 MB and 20,000 rows. Only into a workspace without trackers. All or nothing. A link to a task is restored only if that task is in the workspace |
+
+**Mapping.** Targets are field keys, `key.currency`, `key.min`, `key.max` and `key.period` for
+money fields, `external_id`, and `devboard_id` (the row id our export writes). Without a mapping,
+columns are matched by field key, then by label ("Salary min", "Fee currency"), then by
+`External ID` / `Row ID` / `Source ID`, then by what the tracker learnt from its last import.
+Matching ignores case, accents, spaces and punctuation. A preview with a column mapped twice, an
+unknown column or an unknown target is a `422`.
+
+**Preview.** Each row is `create`, `update`, `unchanged`, `restore` (an archived row with the same
+external id comes back), `duplicate` (the same row appears earlier in the file) or `invalid`, with
+`changes` (`{field: {from, to}}`) or `errors` (`{field: message}`). Rows are matched by DevBoard
+id, then by external id (archived rows included), then by the tracker's duplicate rule among live
+rows. A blank value counts as a value in that rule, so a sheet without links re-imports onto its
+own rows. A tracker without a duplicate rule matches only identical rows. Re-importing the same
+file therefore creates and updates nothing. Only mapped, non-empty cells change a row unless
+`blank_clears` is set. The response also has `counts`, `columns` (with three sample values each),
+`targets`, `unknown_options` (select values that are not options yet: these rows are invalid, and
+nothing is added to a field without an explicit field update by an owner or admin),
+`ambiguous_dates` (fields with dates like 04/05/2027 when no `date_order` was given) and
+`already_imported_at`. At most 500 rows are returned; `counts` always cover the whole file.
+
+**Apply.** If any row is invalid, the import is refused unless `skip_invalid` is set. All rows are
+written in one transaction with the source `import` in each row's history, and the workspace
+activity gets one `records_imported` entry with counts only (no values).
+
+**Cells.** Dates: ISO, `31/03/2027`, `03/31/2027`, `31.03.2027`, `31 Mar 2027`, `March 31, 2027` and
+Excel serial numbers. Money: `52,000`, `52.000,50`, `52 000`, `52k`, `1.2m`, with `€ $ £ ৳ ¥ ₹ Tk` or
+an ISO code anywhere in the cell; without one the field's currency is used. Ranges: `60–75k EUR`,
+`50,000 - 70,000 BDT per month`, `$40-$55/hr`, `up to 80k`, `70k+`, `from 65,000`. Checkboxes: yes/no,
+true/false, 1/0, x, ✓. Options: by label (any case) or id; a multi-select cell splits on `; , |`
+and new lines. Links without a scheme get `https://`. CSV files may be comma, semicolon or tab
+separated (or name it in a `sep=` first line), with or without a BOM.
+
+**Export.** CSV is UTF-8 with a BOM, with field labels as headers, option labels, ISO dates, Yes/No,
+money as an amount column plus currency (and min/max/period for ranges), `External ID`, `Archived`
+(when archived rows are included) and `DevBoard ID`. A cell that starts with `= + - @`, a tab or a
+carriage return gets a leading `'` so spreadsheets show it as text; the import removes it again.
+The task CSV export (`/projects/{project}/export?format=csv`) has the same guard. JSON is
+`{format: "devboard-tracker", version: 1, tracker: {name, template_key, fields}, records: [{id,
+external_id, title, archived, values}]}` with values as stored. Both import back without loss.
+
 ## Later
 
 | Milestone | Planned work |
 |---|---|
-| M6 | CSV/JSON import with batches, dedup preview and safe undo; full export |
 | Later | A scoped API and MCP access (design only) |
